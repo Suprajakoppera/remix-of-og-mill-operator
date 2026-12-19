@@ -1,0 +1,19 @@
+{
+  "source": "github: cnu974/cnu974-V3-Mill-operator (commit 1523ba7)",
+  "items": [
+    {"capability": "code", "source": "React 19 + TanStack Router SPA on Vite, Vercel functions under api/", "outcome": "migrate to TanStack Start web app", "status": "in_progress", "next_action": "port routes, components, lib"},
+    {"capability": "schema", "source": "224 files in supabase/migrations plus root-level SQL applied by hand", "outcome": "migrate to Lovable Cloud as one consolidated structure", "status": "in_progress", "next_action": "apply sql/01_schema.sql then sql/02_access_and_seed.sql"},
+    {"capability": "records", "source": "external Supabase project (no export in repository)", "outcome": "migrate", "status": "pending", "next_action": "user exports application tables as CSV/JSON"},
+    {"capability": "auth identities", "source": "Supabase Auth email + password, accounts created by the owner", "outcome": "migrate to Lovable Cloud auth; first-login email verification and new password", "status": "pending", "next_action": "user exports users (email, original id)"},
+    {"capability": "authorization", "source": "user_roles (app_role enum), user_tab_permissions, is_owner/has_role", "outcome": "migrate unchanged; anonymous access and self-assigned roles removed", "status": "in_progress", "next_action": "verify owner-only actions"},
+    {"capability": "uploaded file bytes", "source": "storage buckets godown-photos, payment-proofs", "outcome": "buckets recreated in Lovable Cloud; existing files not available", "status": "pending", "next_action": "user supplies files if history must be kept"},
+    {"capability": "external providers", "source": "Web Push (VAPID) via web-push npm", "outcome": "preserve Web Push with new VAPID keys", "status": "in_progress", "next_action": "implement Worker-compatible sender"},
+    {"capability": "public endpoints", "source": "/api/admin/users*, /api/push/subscribe, /api/push/send, /api/push/check-alarms", "outcome": "recreate as server functions / server routes", "status": "in_progress", "next_action": "implement"},
+    {"capability": "callbacks", "source": "none", "outcome": "n/a", "status": "verified", "next_action": ""},
+    {"capability": "webhooks", "source": "none", "outcome": "n/a", "status": "verified", "next_action": ""},
+    {"capability": "schedules", "source": "Vercel cron every minute -> /api/push/check-alarms", "outcome": "recreate as scheduled database job calling the app", "status": "in_progress", "next_action": "implement"},
+    {"capability": "secrets", "source": "SUPABASE_SERVICE_ROLE_KEY, VAPID_*, PUSH_CRON_SECRET", "outcome": "platform-managed backend keys; new VAPID keys and cron secret generated", "status": "in_progress", "next_action": "store secrets"},
+    {"capability": "cutover", "source": "https://mill-operationss.vercel.app", "outcome": "old site keeps running on the old database until data is imported and the new app is published", "status": "pending", "next_action": "user decision after data import"},
+    {"capability": "verification", "source": "", "outcome": "build, sign-in, one create/read/update/delete flow", "status": "pending", "next_action": "run after port"}
+  ]
+}
