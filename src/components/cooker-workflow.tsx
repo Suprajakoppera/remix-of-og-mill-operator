@@ -571,6 +571,8 @@ function CookerCard({
               : sourceRows.map((source: any) => source.batchNumber).join(", "),
             lotNumber: "—",
             loadedAt: operation.issued_at,
+            historyBatchId: String(operation.id),
+            historyIncludeCurrent: false,
           };
         })
       : currentHoldingEntries.map((entry: any) => ({
@@ -580,14 +582,19 @@ function CookerCard({
             plantBatches.find((batch: any) => String(batch.id) === String(entry.plant_batch_id))
               ?.variety || "—",
           processStage:
-            plantBatches.find((batch: any) => String(batch.id) === String(entry.plant_batch_id))
-              ?.process || "—",
+            sentenceCaseProcess(
+              plantBatches.find((batch: any) => String(batch.id) === String(entry.plant_batch_id))
+                ?.process,
+            ) || "—",
           sourceLabel: `Plant Batch ${
             plantBatches.find((batch: any) => String(batch.id) === String(entry.plant_batch_id))
               ?.plant_batch_number ?? "—"
           }`,
           lotNumber: "—",
           loadedAt: entry.entered_at,
+          // Waiting to be cooked: carry the drying and cooking it has already had.
+          historyBatchId: String(entry.plant_batch_id),
+          historyIncludeCurrent: false,
         }));
 
   const callOperation = async (rpc: string, requestedTargetSeconds?: number | null) => {

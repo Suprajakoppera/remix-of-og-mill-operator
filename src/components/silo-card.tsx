@@ -1,5 +1,5 @@
 import { Card } from "@/components/ui/card";
-import { BatchHistory } from "@/components/batch-history";
+import { BatchHistory, BatchProcessDone } from "@/components/batch-history";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SiloDisplayGraphic } from "@/components/silo-display-graphic";
@@ -18,6 +18,8 @@ export interface InventoryEntry {
   processDone?: string;
   /** The dried or cooked batch this stock came out of, for its full drying and cooking history. */
   historyBatchId?: string | null;
+  /** False while the stock is still waiting for its next step, so only finished stages are listed. */
+  historyIncludeCurrent?: boolean;
   sourceLabel?: string;
   lotNumber?: string;
   loadedAt?: string | number | null;
@@ -451,12 +453,15 @@ export function SiloCard({
                 <div className="font-semibold">{entry.sourceLabel || entry.lotNumber || t("Batch")}</div>
                 <div>{t("Quantity")}: {formatTonValue(Number(entry.quantity || 0))}</div>
                 <div>{t("Process")}: {entry.processStage || "—"}</div>
-                <div>{t("Process Done")}: {entry.processDone || "—"}</div>
+                <div>
+                  {t("Process Done")}:{" "}
+                  {entry.processDone || (entry.historyBatchId ? <BatchProcessDone batchId={entry.historyBatchId} /> : "—")}
+                </div>
                 <div>{t("Variety")}: {entry.variety || "—"}</div>
                 {entry.historyBatchId ? (
                   <BatchHistory
                     batchId={entry.historyBatchId}
-                    includeCurrent
+                    includeCurrent={entry.historyIncludeCurrent !== false}
                     showTotals={false}
                     className="mt-2"
                   />

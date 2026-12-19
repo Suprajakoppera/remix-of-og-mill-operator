@@ -951,6 +951,35 @@ function PlantPage() {
     return { process, variety };
   };
 
+  // Stock sitting in a dryer keeps the drying and cooking it has already had: before START DRYER
+  // that comes from the plant batch waiting in the dryer, afterwards from its drying batch.
+  const withDryerBatchHistory = (dryer: any, entries: any[], driedBatchId: string | null) => {
+    const holding = (dryerHoldingEntries as any[]).find(
+      (entry: any) => String(entry.dryer_id) === String(dryer.id) && entry.status === "open" && entry.plant_batch_id,
+    );
+    const historyBatchId = driedBatchId ?? (holding ? String(holding.plant_batch_id) : null);
+    if (!historyBatchId) return entries;
+    const waiting = !driedBatchId;
+    if (entries.length > 0) {
+      return entries.map((entry: any, index: number) =>
+        index === 0 ? { ...entry, historyBatchId, historyIncludeCurrent: !waiting } : entry,
+      );
+    }
+    if (!holding) return entries;
+    const plantBatch = plantBatchById.get(String(holding.plant_batch_id));
+    return [{
+      id: `${dryer.id}-holding-${holding.id}`,
+      quantity: Number(holding.quantity || 0),
+      variety: plantBatch?.variety || dryer.loading_variety || "—",
+      processStage: sentenceCaseProcess(normalizeProcess(plantBatch?.process || dryer.loading_process)) || "—",
+      sourceLabel: `Plant Batch ${plantBatch?.plant_batch_number ?? "—"}`,
+      lotNumber: "—",
+      loadedAt: holding.transferred_at ?? null,
+      historyBatchId,
+      historyIncludeCurrent: false,
+    }];
+  };
+
   const getCurrentSessionEventsForDryer = (dryerId: string) => {
     if (!dryerId) return [] as any[];
 
@@ -1381,8 +1410,12 @@ function PlantPage() {
     const isSelected = selectedUnloadDryerIds.includes(String(dryer.id));
     const activeEvents = getCurrentSessionEventsForDryer(String(dryer.id));
     const dryerInventory = useMemo(
-      () => buildCurrentDryerEntries(String(dryer.id), Number(dryer.quantity || 0), dryingEvents ?? []),
-      [dryer.id, dryer.quantity, dryingEvents],
+      () => withDryerBatchHistory(
+        dryer,
+        buildCurrentDryerEntries(String(dryer.id), Number(dryer.quantity || 0), dryingEvents ?? []),
+        currentDriedBatchId,
+      ),
+      [dryer.id, dryer.quantity, dryingEvents, dryerHoldingEntries, plantBatchById, currentDriedBatchId],
     );
     const directSessionMeta = dryer?.drying_session_id
       ? resolveSessionProcessAndVariety(String(dryer.drying_session_id))
@@ -1974,8 +2007,12 @@ function PlantPage() {
     const lastRunDurationSeconds = startedAt && endedAt ? Math.max(0, Math.floor((new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 1000)) : 0;
     const activeEvents = getCurrentSessionEventsForDryer(String(dryer.id));
     const dryerInventory = useMemo(
-      () => buildCurrentDryerEntries(String(dryer.id), Number(dryer.quantity || 0), dryingEvents ?? []),
-      [dryer.id, dryer.quantity, dryingEvents],
+      () => withDryerBatchHistory(
+        dryer,
+        buildCurrentDryerEntries(String(dryer.id), Number(dryer.quantity || 0), dryingEvents ?? []),
+        driedBatchInfo?.id ?? null,
+      ),
+      [dryer.id, dryer.quantity, dryingEvents, dryerHoldingEntries, plantBatchById, driedBatchInfo?.id ?? null],
     );
     const directSessionMeta = dryer?.drying_session_id
       ? resolveSessionProcessAndVariety(String(dryer.drying_session_id))

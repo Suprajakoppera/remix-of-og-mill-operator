@@ -57,6 +57,36 @@ function stageTotals(stage: HistoryStage) {
     .join(" • ");
 }
 
+/** The drying, boiling and steaming time a batch has had so far, as one line of text. */
+export function BatchProcessDone({ batchId }: { batchId: string | null | undefined }) {
+  const { data: totals } = useQuery({
+    queryKey: ["batch-history-totals", batchId],
+    enabled: Boolean(batchId),
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("batch_process_summary", {
+        p_batch_ids: [batchId as string],
+      });
+      if (error) throw error;
+      return data?.[0] ?? null;
+    },
+    refetchInterval: 15000,
+  });
+  const text = processDoneText({
+    dry: Number(totals?.dry_seconds || 0),
+    boil: Number(totals?.boil_seconds || 0),
+    steam: Number(totals?.steam_seconds || 0),
+  });
+  return <>{text || "—"}</>;
+}
+
+/** "Dry 00:45:00 • Boil 00:10:00": only the steps that actually ran; empty when none did. */
+export function processDoneText(seconds: { dry: number; boil: number; steam: number }) {
+  return (["dry", "boil", "steam"] as const)
+    .filter((name) => seconds[name] > 0)
+    .map((name) => `${RUN_LABELS[name]} ${formatDurationHHMMSS(seconds[name])}`)
+    .join(" • ");
+}
+
 /**
  * Everything a batch has been through before now: each earlier drying and cooking stage
  * with its runs, times and analysis. Works for a plant batch, a dried batch, a cooking
