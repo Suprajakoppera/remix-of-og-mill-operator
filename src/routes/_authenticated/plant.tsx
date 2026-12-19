@@ -31,8 +31,13 @@ import { UnloadSiloAnalysisDialog } from "@/components/unload-silo-analysis-dial
 import { CookerWorkflow } from "@/components/cooker-workflow";
 import { IssueToDryerPanel } from "@/components/issue-to-dryer-panel";
 import { getDryerActivityDisplayStatus } from "@/lib/storage-activity";
+import { PLANT_SECTIONS, parsePlantTab, plantSectionOf, type PlantTab } from "@/lib/plant-tabs";
 
 export const Route = createFileRoute("/_authenticated/plant")({
+  validateSearch: (search: Record<string, unknown>): { tab?: PlantTab } => {
+    const tab = parsePlantTab(search["tab"]);
+    return tab === "view" ? {} : { tab };
+  },
   head: () => ({ meta: [{ title: "Plant — Rice Mill Ops" }] }),
   component: PlantPage,
 });
@@ -212,6 +217,13 @@ function requiresCookerForProcess(process: any) {
 
 function PlantPage() {
   const { t } = useLanguage();
+  const plantTab: PlantTab = Route.useSearch().tab ?? "view";
+  const plantSection = plantSectionOf(plantTab);
+  const navigate = Route.useNavigate();
+  const openPlantTab = (value: string) => {
+    const tab = parsePlantTab(value);
+    void navigate({ to: ".", search: tab === "view" ? {} : { tab }, replace: true });
+  };
   const { data: issued } = useQuery({
     queryKey: ["plant-issued"],
     queryFn: async () => {
@@ -4068,19 +4080,23 @@ function PlantPage() {
     <div className="max-w-6xl mx-auto">
       <PageHeader title={t("Plant")} description={t("Input batches issued to production (plant view).")} />
 
-      <Tabs defaultValue="view">
+      <Tabs value={plantSection?.id ?? "view"} onValueChange={openPlantTab} className="mb-3">
         <TabsList>
           <TabsTrigger value="view">{t("View")}</TabsTrigger>
-          <TabsTrigger value="issue">{t("Issue to Dryer")}</TabsTrigger>
-          <TabsTrigger value="dry">{t("DRY")}</TabsTrigger>
-          <TabsTrigger value="unload">{t("Unload to Silo")}</TabsTrigger>
-          <TabsTrigger value="issue-to-cooker">{t("Issue to Cooker")}</TabsTrigger>
-          <TabsTrigger value="cooker">{t("COOKER")}</TabsTrigger>
-          <TabsTrigger value="cooker-unload">{t("Unload to Silo")}</TabsTrigger>
-          <TabsTrigger value="issue-to-boiler">{t("Issue to Boiler")}</TabsTrigger>
-          <TabsTrigger value="boiler">{t("BOILER")}</TabsTrigger>
-          <TabsTrigger value="boiler-unload">{t("Unload to Silo")}</TabsTrigger>
+          {PLANT_SECTIONS.map((section) => (
+            <TabsTrigger key={section.id} value={section.id}>{t(section.label)}</TabsTrigger>
+          ))}
         </TabsList>
+      </Tabs>
+
+      <Tabs value={plantTab} onValueChange={openPlantTab}>
+        {plantSection && (
+          <TabsList>
+            {plantSection.steps.map((step) => (
+              <TabsTrigger key={step.tab} value={step.tab}>{t(step.label)}</TabsTrigger>
+            ))}
+          </TabsList>
+        )}
 
         <TabsContent value="view">
           <div className="space-y-4">
