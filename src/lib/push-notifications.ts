@@ -12,7 +12,9 @@ export async function enablePushNotifications() {
   if (permission !== "granted") throw new Error("Notification permission was not granted");
 
   const { publicKey } = await getPushPublicKey();
-  const registration = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.register("/sw.js");
+  // Subscribing needs an active worker; a freshly registered one is still installing.
+  const registration = await navigator.serviceWorker.ready;
   let subscription = await registration.pushManager.getSubscription();
   // A subscription made for another server key (the previous hosting) cannot be reused.
   const currentKey = subscription?.options.applicationServerKey;

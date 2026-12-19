@@ -187,7 +187,7 @@ function Page() {
                     placeholder={t("e.g. sathwik123")}
                     value={form.username}
                     onChange={(e) => setForm({ ...form, username: e.target.value })}
-                    pattern="[a-zA-Z0-9_.-]+"
+                    pattern="[a-zA-Z0-9_.\-]+"
                     required
                   />
                   <p className="text-xs text-muted-foreground">

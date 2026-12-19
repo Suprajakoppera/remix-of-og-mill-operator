@@ -1,0 +1,9 @@
+# Roadmap
+
+Open items from the GitHub import. Each waits on something only the owner can supply.
+
+- [ ] Import existing records — waits on CSV/JSON exports of the application tables from the old database.
+- [ ] Import existing staff accounts — waits on a users export (email/username and original user id). Old passwords cannot be moved; the Owner sets a new password for each person on the Users page.
+- [ ] Import existing godown photos and payment proofs — waits on the files from the old storage.
+- [ ] Confirm alarm notifications arrive on a real phone or desktop browser after publishing (cannot be exercised in the test browser).
+- [ ] Decide when to switch over from the old site (mill-operationss.vercel.app).

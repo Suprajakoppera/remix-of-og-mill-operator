@@ -28,3 +28,12 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Imported screens (`src/routes/_authenticated/*`, `src/components/*`) reach data through the loosely typed `supabase` from `@/lib/db`; new code uses the typed client from `@/integrations/supabase/client`. Why: the imported code was written against an untyped client and typing 40k lines in one go would risk behaviour changes.
+- `tsconfig.json` leaves `noUncheckedIndexedAccess`, `noPropertyAccessFromIndexSignature` and `exactOptionalPropertyTypes` off. Why: they match the settings the imported code was written under; the rest of strict mode stays on.
+- Account management (create, delete, password, roles) lives in `src/lib/users-admin.functions.ts` server functions that re-check Owner on the server; the browser never calls the admin API. Why: the service key must stay on the server.
+- Web Push is sent with the Web Crypto implementation in `src/lib/web-push.server.ts`, not the `web-push` package. Why: the server runtime is not Node. The server's push identity is derived from the `VAPID_KEY_SEED` secret; the browser fetches the public key from the server.
+- Storage buckets are private; files are opened through short-lived signed links (`src/components/proof-link.tsx`, `godown-photo-input.tsx`). Why: payment proofs and godown photos must not be public.
+- `.lovable/migrate-external-project/` holds the import checklist (`ledger.json`) and the SQL the database was built from; the original 224 migration files are not replayed. Why: they do not apply in filename order.
