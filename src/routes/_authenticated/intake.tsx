@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { pendingUnloadPrefill } from "@/lib/intake-deduction";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -1540,19 +1541,12 @@ function Intake() {
                     (storagePlaces ?? []).find((s: any) => s.name === item.paddy_batches?.location)
                       ?.id || "";
 
-                  // Calculate deduction qty from saved deduction_pct
-                  const deductionQty = item.paddy_batches?.deduction_pct
-                    ? ((item.paddy_batches.deduction_pct / 100) * item.gross_weight_qtl).toString()
-                    : item.deduction_qtl != null
-                      ? String(item.deduction_qtl)
-                      : "0";
-
-                  const deductionPct =
-                    item.paddy_batches?.deduction_pct != null
-                      ? String(item.paddy_batches.deduction_pct)
-                      : pendingPhysical > 0
-                        ? (((+deductionQty || 0) / pendingPhysical) * 100).toFixed(2)
-                        : "0";
+                  const prefill = pendingUnloadPrefill({
+                    grossTon: item.gross_weight_qtl,
+                    tareTon: item.tare_weight_qtl,
+                    deductionTon: item.deduction_qtl,
+                    deductionPct: item.paddy_batches?.deduction_pct,
+                  });
 
                   const isStoredDirect = item.paddy_batches?.storage_choice === "stored";
                   setCompleteForm({
@@ -1560,9 +1554,9 @@ function Intake() {
                     number_of_bags: "",
                     lot_number: item.lot_number || "",
                     // Prefill tare/deduction from intake if already recorded so input is visible and editable
-                    tare: item.tare_weight_qtl != null ? String(item.tare_weight_qtl) : "0",
-                    deduction: deductionQty,
-                    deduction_pct: deductionPct,
+                    tare: String(prefill.tareQtl),
+                    deduction: String(prefill.deductionQtl),
+                    deduction_pct: String(prefill.deductionPct),
                     process:
                       item.paddy_batches?.process ||
                       item.paddy_batches?.paddy_issued_for_production?.[0]?.process ||
