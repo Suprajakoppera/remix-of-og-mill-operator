@@ -91,16 +91,20 @@ export async function checkAlarms(): Promise<{ checked: number; sent: number }> 
 
   const { data: operations, error: cookerError } = await supabaseAdmin
     .from("cooker_operations")
-    .select("id, cooker_runs(id, started_at, ended_at, target_duration_seconds)")
+    .select("id, storage_places(type), cooker_runs(id, started_at, ended_at, target_duration_seconds)")
     .eq("status", "cooking");
   if (cookerError) throw new Error(cookerError.message);
   for (const operation of operations ?? []) {
+    const place = Array.isArray(operation.storage_places)
+      ? operation.storage_places[0]
+      : operation.storage_places;
+    const equipmentName = place?.type === "boiler" ? "Boiler" : "Cooker";
     for (const run of operation.cooker_runs ?? []) {
       if (!run.ended_at && isDue(run.started_at, run.target_duration_seconds)) {
         reached.push({
           key: `cooker-${run.id}`,
-          title: "Cooker target reached",
-          body: "A Cooker has reached its target time.",
+          title: `${equipmentName} target reached`,
+          body: `A ${equipmentName} has reached its target time.`,
         });
       }
     }

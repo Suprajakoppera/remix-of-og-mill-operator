@@ -4077,6 +4077,9 @@ function PlantPage() {
           <TabsTrigger value="issue-to-cooker">{t("Issue to Cooker")}</TabsTrigger>
           <TabsTrigger value="cooker">{t("COOKER")}</TabsTrigger>
           <TabsTrigger value="cooker-unload">{t("Unload to Silo")}</TabsTrigger>
+          <TabsTrigger value="issue-to-boiler">{t("Issue to Boiler")}</TabsTrigger>
+          <TabsTrigger value="boiler">{t("BOILER")}</TabsTrigger>
+          <TabsTrigger value="boiler-unload">{t("Unload to Silo")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="view">
@@ -5812,6 +5815,18 @@ function PlantPage() {
 
         <TabsContent value="cooker-unload">
           <CookerWorkflow activeTab="unload-to-silo" />
+        </TabsContent>
+
+        <TabsContent value="issue-to-boiler">
+          <CookerWorkflow equipment="boiler" activeTab="issue-to-cooker" />
+        </TabsContent>
+
+        <TabsContent value="boiler">
+          <CookerWorkflow equipment="boiler" activeTab="cooker" />
+        </TabsContent>
+
+        <TabsContent value="boiler-unload">
+          <CookerWorkflow equipment="boiler" activeTab="unload-to-silo" />
         </TabsContent>
 
         <TabsContent value="cookers">

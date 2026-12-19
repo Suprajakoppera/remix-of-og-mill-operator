@@ -15,3 +15,11 @@ Tested in the preview on 19 Dec 2026 with one load taken through dry → cook �
 - [ ] Verify Loading/Unloading on a live transfer — this remix has no open transfer or PB4 record to check.
 - [ ] Polishing, Mill and Production Output screens have not been taken through the same hands-on test.
 - [ ] Godown lots: unloading a dryer or cooker into the Godown (with a lot number) was not exercised in the test.
+
+## Boilers
+
+Cookers only steam; boilers boil. Boilers reuse the cooker steps (Issue to Boiler, BOILER, Unload to Silo) and appear in Silos and Storage.
+
+- [ ] Add the boilers in Storage (type "Boiler") — the owner chose to create them.
+- [ ] Take one load through Issue to Boiler → BOILER → Unload to Silo once a boiler exists; not exercised yet.
+- [ ] Unloading a dryer or a cooker straight into a boiler (without a silo in between) is not offered yet.

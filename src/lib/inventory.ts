@@ -1447,7 +1447,7 @@ export function getDerivedQty(
     return baseQty;
   }
 
-  if (silo.type === "cooker") {
+  if (silo.type === "cooker" || silo.type === "boiler") {
     return baseQty;
   }
 

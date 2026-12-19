@@ -1,5 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import {
+  CookerEquipmentContext,
+  equipmentProcessDone,
+  equipmentWords,
+  useEquipmentWords,
+  type CookerEquipment,
+} from "@/lib/cooker-equipment";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
 import { StorageActivityCard } from "@/components/storage-activity-card";
@@ -325,7 +332,10 @@ function CookerCard({
   const [flipped, setFlipped] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [pendingRpc, setPendingRpc] = useState<string | null>(null);
-  const [cycleProcessDone, setCycleProcessDone] = useState<"steam" | "boiled">("steam");
+  const equipment = useContext(CookerEquipmentContext);
+  const w = useEquipmentWords();
+  // Cookers only steam; boilers only boil.
+  const cycleProcessDone = equipmentProcessDone(equipment);
   const [analysisDialogOpen, setAnalysisDialogOpen] = useState(false);
   const [targetDialogOpen, setTargetDialogOpen] = useState(false);
   const [targetHours, setTargetHours] = useState("0");
@@ -518,7 +528,7 @@ function CookerCard({
   const isUnloading = displayOperation?.status === "unloading";
   const hasActiveCookerRun = cookerRunHistory.some((run: any) => !run.ended_at);
   const cardActivity = isCooking
-    ? "Cooking"
+    ? w("Cooking")
     : isUnloading
       ? "Unloading"
       : displayOperation?.status === "issued" && !displayOperation.transfer_completed_at
@@ -567,7 +577,7 @@ function CookerCard({
             variety: operationMetadataValue.variety || sourceRows[0]?.variety || "—",
             processStage: operationMetadataValue.process || sourceRows[0]?.process || "—",
             sourceLabel: outputBatch
-              ? `Cooking Batch ${cookerPlantBatch?.batch_number ?? outputBatch.batch_number}`
+              ? w(`Cooking Batch ${cookerPlantBatch?.batch_number ?? outputBatch.batch_number}`)
               : sourceRows.map((source: any) => source.batchNumber).join(", "),
             lotNumber: "—",
             loadedAt: operation.issued_at,
@@ -627,8 +637,8 @@ function CookerCard({
 
       toast.success(
         rpc === "start_cooking"
-          ? `${cooker.name || "Cooker"} started as one cooking batch`
-          : "Cooking completed",
+          ? w(`${cooker.name || w("Cooker")} started as one cooking batch`)
+          : w("Cooking completed"),
       );
       onRefresh();
       setNow(Date.now());
@@ -667,7 +677,7 @@ function CookerCard({
           analysis_scope: "individual",
         });
         if (error) throw error;
-        toast.success("Before Cooking analysis saved");
+        toast.success(w("Before Cooking analysis saved"));
         onRefresh();
         setAnalysisDialogOpen(false);
         return;
@@ -685,11 +695,11 @@ function CookerCard({
         analysis_scope: payload.combined ? "combined" : "individual",
       });
       if (error) throw error;
-      toast.success("Cooker analysis saved");
+      toast.success(w("Cooker analysis saved"));
       onRefresh();
       setAnalysisDialogOpen(false);
     } catch (error: any) {
-      toast.error(error?.message || "Failed to save Cooker analysis");
+      toast.error(error?.message || w("Failed to save Cooker analysis"));
     } finally {
       setPendingRpc(null);
     }
@@ -709,7 +719,7 @@ function CookerCard({
             <StorageActivityCard
               id={String(cooker.id)}
               name={cooker.name}
-              type="Cooker"
+              type={w("Cooker")}
               quantity={Number(cooker.quantity ?? 0)}
               capacity={cooker.capacity}
               processes={metadata.process !== "—" ? [metadata.process] : []}
@@ -727,18 +737,18 @@ function CookerCard({
             />
             <div className="flex-1 rounded-md border border-slate-200 bg-slate-50 p-2 text-[11px] space-y-2">
               <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                <span>PHYSICAL COOKER</span>
+                <span>{w("PHYSICAL COOKER")}</span>
                 <span className="font-semibold">{cardStatusLabel}</span>
               </div>
               <div className="mt-2 space-y-1">
                 <div>
-                  <span className="text-muted-foreground">First Cook Started:</span>{" "}
+                  <span className="text-muted-foreground">{w("First Cook Started:")}</span>{" "}
                   {displayOperation?.cooking_started_at
                     ? new Date(displayOperation.cooking_started_at).toLocaleString(getIntlLocale())
                     : "—"}
                 </div>
                 <div>
-                  <span className="text-muted-foreground">Last Cook Ended:</span>{" "}
+                  <span className="text-muted-foreground">{w("Last Cook Ended:")}</span>{" "}
                   {displayOperation?.cooking_completed_at
                     ? new Date(displayOperation.cooking_completed_at).toLocaleString(
                         getIntlLocale(),
@@ -746,7 +756,7 @@ function CookerCard({
                     : "—"}
                 </div>
                 <div>
-                  <span className="text-muted-foreground">Total Cook Time:</span>{" "}
+                  <span className="text-muted-foreground">{w("Total Cook Time:")}</span>{" "}
                   {displayOperation ? formatDurationSeconds(totalCookTimeSeconds) : "—"}
                 </div>
                 <div>
@@ -804,7 +814,7 @@ function CookerCard({
                       void callOperation("stop_cooking");
                     }}
                   >
-                    {pendingRpc === "stop_cooking" ? "Saving…" : "OFF COOKER"}
+                    {pendingRpc === "stop_cooking" ? "Saving…" : w("OFF COOKER")}
                   </Button>
                 </>
               )}
@@ -824,27 +834,8 @@ function CookerCard({
                         void callOperation("start_cooking");
                       }}
                     >
-                      {pendingRpc === "start_cooking" ? "Saving…" : "START COOKER"}
+                      {pendingRpc === "start_cooking" ? "Saving…" : w("START COOKER")}
                     </Button>
-                    <div className="flex rounded-md border border-slate-300 bg-white p-0.5">
-                      {(["steam", "boiled"] as const).map((processDone) => (
-                        <Button
-                          key={processDone}
-                          type="button"
-                          size="sm"
-                          variant={cycleProcessDone === processDone ? "default" : "ghost"}
-                          className="h-8 px-3"
-                          data-no-card-flip="true"
-                          disabled={pendingRpc !== null}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setCycleProcessDone(processDone);
-                          }}
-                        >
-                          {processDone === "steam" ? "STEAM" : "BOIL"}
-                        </Button>
-                      ))}
-                    </div>
                   </div>
                 )}
               <Button
@@ -903,7 +894,7 @@ function CookerCard({
                         ).length > 0 && (
                           <div className="mt-2 overflow-x-auto border-t border-amber-200 pt-2">
                             <div className="font-semibold uppercase tracking-wide">
-                              Before Cooking Analysis
+                              {w("Before Cooking Analysis")}
                             </div>
                             <table className="mt-1 w-full border-collapse text-[10px]">
                               <thead>
@@ -1002,17 +993,17 @@ function CookerCard({
                             <tr key={record.id} className="border-b border-slate-200">
                               <td className="py-1 pr-2">
                                 {record.stage === "before"
-                                  ? "Before Cooking"
+                                  ? w("Before Cooking")
                                   : record.stage === "during"
-                                    ? "During Cooking"
-                                    : "After Cooking"}
+                                    ? w("During Cooking")
+                                    : w("After Cooking")}
                               </td>
                               <td className="py-1 pr-2">
                                 {record.analysis_scope === "combined"
-                                  ? "Combined Cooker Analysis"
+                                  ? w("Combined Cooker Analysis")
                                   : record.cooker_plant_batch_id
-                                    ? `Cooking Batch ${cookerPlantBatch?.batch_number ?? "—"}`
-                                    : `Cooking Batch ${cookerPlantBatch?.batch_number ?? "—"}`}
+                                    ? w(`Cooking Batch ${cookerPlantBatch?.batch_number ?? "—"}`)
+                                    : w(`Cooking Batch ${cookerPlantBatch?.batch_number ?? "—"}`)}
                               </td>
                               <td className="py-1 pr-2">
                                 {record.broken != null ? `${record.broken}%` : "—"}
@@ -1079,7 +1070,7 @@ function CookerCard({
               </div>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-1 text-sm text-muted-foreground">
-                <div>Current Cooker Batch</div>
+                <div>{w("Current Cooker Batch")}</div>
                 <div>Batch: —</div>
                 <div>Variety: —</div>
                 <div>Process: —</div>
@@ -1235,11 +1226,17 @@ function readCookerUnloadSessionValue<T>(key: string, fallback: T): T {
 export function CookerWorkflow({
   activeTab,
   onActiveTabChange,
+  equipment = "cooker",
 }: {
   activeTab?: CookerTab;
   onActiveTabChange?: (tab: CookerTab) => void;
+  /** "boiler" shows the same steps for boilers, which boil instead of steam. */
+  equipment?: CookerEquipment;
 }) {
   const { t } = useLanguage();
+  const w = (text: string) => equipmentWords(equipment, text);
+  // Boilers keep their own half-filled forms, apart from the cooker ones.
+  const sk = equipment === "boiler" ? "boiler:" : "";
   const queryClient = useQueryClient();
   const [internalTab, setInternalTab] = useState<CookerTab>("cooker");
   const [issueSubTab, setIssueSubTab] = useState("select-cooker");
@@ -1251,42 +1248,41 @@ export function CookerWorkflow({
     onActiveTabChange?.(cookerTab);
   };
   const [sourceSiloIds, setSourceSiloIds] = useState<string[]>(() =>
-    readCookerUnloadSessionValue("issue-cooker-source-silos", []),
+    readCookerUnloadSessionValue(sk + "issue-cooker-source-silos", []),
   );
   const [sourceSiloQuantities, setSourceSiloQuantities] = useState<Record<string, string>>(() =>
-    readCookerUnloadSessionValue("issue-cooker-source-quantities", {}),
+    readCookerUnloadSessionValue(sk + "issue-cooker-source-quantities", {}),
   );
   const [cookerId, setCookerId] = useState(() =>
-    readCookerUnloadSessionValue("issue-cooker-cooker", ""),
+    readCookerUnloadSessionValue(sk + "issue-cooker-cooker", ""),
   );
   const [cookerQuantity, setCookerQuantity] = useState(() =>
-    readCookerUnloadSessionValue("issue-cooker-quantity", ""),
+    readCookerUnloadSessionValue(sk + "issue-cooker-quantity", ""),
   );
   const [batchId, setBatchId] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isIssuing, setIsIssuing] = useState(false);
   const [unloadOperationId, setUnloadOperationId] = useState(() =>
-    readCookerUnloadSessionValue("cooker-unload-operation", ""),
+    readCookerUnloadSessionValue(sk + "cooker-unload-operation", ""),
   );
   const [selectedUnloadCookerId, setSelectedUnloadCookerId] = useState(() =>
-    readCookerUnloadSessionValue("cooker-unload-cooker", ""),
+    readCookerUnloadSessionValue(sk + "cooker-unload-cooker", ""),
   );
   const [unloadDestinationCategory, setUnloadDestinationCategory] =
     useState<CookerUnloadDestinationCategory>(() =>
-      readCookerUnloadSessionValue<CookerUnloadDestinationCategory>(
-        "cooker-unload-category",
+      readCookerUnloadSessionValue<CookerUnloadDestinationCategory>(sk + "cooker-unload-category",
         "paddy",
       ),
     );
   const [destinationId, setDestinationId] = useState(() =>
-    readCookerUnloadSessionValue("cooker-unload-destination", ""),
+    readCookerUnloadSessionValue(sk + "cooker-unload-destination", ""),
   );
   const [unloadQuantity, setUnloadQuantity] = useState(() =>
-    readCookerUnloadSessionValue("cooker-unload-quantity", ""),
+    readCookerUnloadSessionValue(sk + "cooker-unload-quantity", ""),
   );
   const [allocations, setAllocations] = useState<
     Array<{ destination_silo_id: string; quantity: string }>
-  >(() => readCookerUnloadSessionValue("cooker-unload-allocations", []));
+  >(() => readCookerUnloadSessionValue(sk + "cooker-unload-allocations", []));
   const [isStartingUnload, setIsStartingUnload] = useState(false);
   const [isCompletingUnload, setIsCompletingUnload] = useState(false);
   const [isCompletingIssue, setIsCompletingIssue] = useState(false);
@@ -1301,19 +1297,18 @@ export function CookerWorkflow({
       !cookerId &&
       !cookerQuantity
     ) {
-      window.sessionStorage.removeItem("issue-cooker-source-silos");
-      window.sessionStorage.removeItem("issue-cooker-source-quantities");
-      window.sessionStorage.removeItem("issue-cooker-cooker");
-      window.sessionStorage.removeItem("issue-cooker-quantity");
+      window.sessionStorage.removeItem(sk + "issue-cooker-source-silos");
+      window.sessionStorage.removeItem(sk + "issue-cooker-source-quantities");
+      window.sessionStorage.removeItem(sk + "issue-cooker-cooker");
+      window.sessionStorage.removeItem(sk + "issue-cooker-quantity");
       return;
     }
-    window.sessionStorage.setItem("issue-cooker-source-silos", JSON.stringify(sourceSiloIds));
-    window.sessionStorage.setItem(
-      "issue-cooker-source-quantities",
+    window.sessionStorage.setItem(sk + "issue-cooker-source-silos", JSON.stringify(sourceSiloIds));
+    window.sessionStorage.setItem(sk + "issue-cooker-source-quantities",
       JSON.stringify(sourceSiloQuantities),
     );
-    window.sessionStorage.setItem("issue-cooker-cooker", JSON.stringify(cookerId));
-    window.sessionStorage.setItem("issue-cooker-quantity", JSON.stringify(cookerQuantity));
+    window.sessionStorage.setItem(sk + "issue-cooker-cooker", JSON.stringify(cookerId));
+    window.sessionStorage.setItem(sk + "issue-cooker-quantity", JSON.stringify(cookerQuantity));
   }, [sourceSiloIds, sourceSiloQuantities, cookerId, cookerQuantity]);
 
   useEffect(() => {
@@ -1326,7 +1321,7 @@ export function CookerWorkflow({
       "cooker-unload-allocations": allocations,
     };
     Object.entries(values).forEach(([key, value]) =>
-      window.sessionStorage.setItem(key, JSON.stringify(value)),
+      window.sessionStorage.setItem(sk + key, JSON.stringify(value)),
     );
   }, [
     unloadOperationId,
@@ -1351,7 +1346,7 @@ export function CookerWorkflow({
       ).data ?? [],
   });
   const { data: cookers = [] } = useQuery({
-    queryKey: ["cooker-storage-places"],
+    queryKey: ["cooker-storage-places", equipment],
     queryFn: async () =>
       (
         await supabase
@@ -1359,11 +1354,17 @@ export function CookerWorkflow({
           .select(
             "id, name, type, quantity, capacity, activity_status, loading_process, loading_variety",
           )
-          .eq("type", "cooker")
+          .eq("type", equipment)
           .order("name")
       ).data ?? [],
     refetchInterval: 3000,
   });
+  // Cookers and boilers share their records; each screen keeps only its own equipment's.
+  const ownCookerIds = useMemo(
+    () => new Set((cookers as any[]).map((item: any) => String(item.id))),
+    [cookers],
+  );
+  const isOwnCooker = (row: any) => ownCookerIds.has(String(row?.cooker_id));
   const { data: batches = [], isFetched: batchesLoaded } = useQuery({
     queryKey: ["cooker-paddy-batches"],
     queryFn: async () =>
@@ -1386,7 +1387,7 @@ export function CookerWorkflow({
           .order("plant_batch_number", { ascending: true })
       ).data ?? [],
   });
-  const { data: cookerHoldingEntries = [] } = useQuery({
+  const { data: allCookerHoldingEntries = [] } = useQuery({
     queryKey: ["cooker-holding-entries"],
     queryFn: async () =>
       (
@@ -1398,6 +1399,7 @@ export function CookerWorkflow({
       ).data ?? [],
     refetchInterval: 3000,
   });
+  const cookerHoldingEntries = (allCookerHoldingEntries as any[]).filter(isOwnCooker);
   const { data: pendingCookerAnalysisRecords = [] } = useQuery({
     queryKey: ["cooker-pending-analysis"],
     queryFn: async () =>
@@ -1463,7 +1465,7 @@ export function CookerWorkflow({
       ).data ?? [],
     refetchInterval: 5000,
   });
-  const { data: operations = [] } = useQuery({
+  const { data: allOperations = [] } = useQuery({
     queryKey: ["cooker-operations"],
     queryFn: async () =>
       (
@@ -1476,6 +1478,10 @@ export function CookerWorkflow({
       ).data ?? [],
     refetchInterval: 3000,
   });
+  const operations = useMemo(
+    () => (allOperations as any[]).filter((row: any) => ownCookerIds.has(String(row?.cooker_id))),
+    [allOperations, ownCookerIds],
+  );
   const driedBatchIds = Array.from(
     new Set(
       (operations as any[]).flatMap((operation) =>
@@ -1534,7 +1540,7 @@ export function CookerWorkflow({
           .order("name")
       ).data ?? [],
   });
-  const { data: unloadHistory = [] } = useQuery({
+  const { data: allUnloadHistory = [] } = useQuery({
     queryKey: ["cooker-unload-history"],
     queryFn: async () =>
       (
@@ -1546,6 +1552,8 @@ export function CookerWorkflow({
           .order("created_at", { ascending: false })
       ).data ?? [],
   });
+
+  const unloadHistory = (allUnloadHistory as any[]).filter(isOwnCooker);
 
   const eligibleBatchesForSilo = (siloId: string) =>
     batches.filter((item: any) => {
@@ -1731,7 +1739,7 @@ export function CookerWorkflow({
       : null);
   const unloadCookedBatch = firstRelation(unloadOperation?.cooked_plant_batches);
   const unloadCookerPlantBatch = firstRelation(unloadOperation?.cooker_plant_batches);
-  const unloadBatchType = "COOKING BATCH";
+  const unloadBatchType = w("COOKING BATCH");
   const unloadMetadata = {
     ...operationMetadata(unloadOperation),
     process: operationMetadata(unloadOperation).process || unloadBatch?.process || "",
@@ -1929,14 +1937,14 @@ export function CookerWorkflow({
         ((cookerVariety && sourceVariety && cookerVariety !== sourceVariety) ||
           (cookerProcess && sourceProcess && cookerProcess !== sourceProcess))
       ) {
-        throw new Error("The selected Cooker already contains a different variety or process");
+        throw new Error(w("The selected Cooker already contains a different variety or process"));
       }
       if (
         selectedCooker?.capacity != null &&
         Number(selectedCooker.quantity || 0) + issueDestinationTotal >
           Number(selectedCooker.capacity)
       ) {
-        throw new Error("Cooker does not have enough remaining capacity");
+        throw new Error(w("Cooker does not have enough remaining capacity"));
       }
       const allocations = sourceSiloIds.flatMap((sourceSiloId) => {
         let remaining = Number(sourceSiloQuantities[sourceSiloId] || 0);
@@ -1985,24 +1993,24 @@ export function CookerWorkflow({
       const { data, error } = await supabase.rpc("issue_to_cooker", {
         p_cooker_id: cookerId,
         p_allocations: allocations,
-        p_process: "steam",
+        p_process: equipmentProcessDone(equipment),
       });
       if (error) throw error;
-      toast.success("Issued to Cooker");
+      toast.success(w("Issued to Cooker"));
       setConfirmOpen(false);
       setBatchId("");
       setCookerQuantity("");
       setSourceSiloIds([]);
       setSourceSiloQuantities({});
-      window.sessionStorage.removeItem("issue-cooker-source-silos");
-      window.sessionStorage.removeItem("issue-cooker-source-quantities");
-      window.sessionStorage.removeItem("issue-cooker-cooker");
-      window.sessionStorage.removeItem("issue-cooker-quantity");
+      window.sessionStorage.removeItem(sk + "issue-cooker-source-silos");
+      window.sessionStorage.removeItem(sk + "issue-cooker-source-quantities");
+      window.sessionStorage.removeItem(sk + "issue-cooker-cooker");
+      window.sessionStorage.removeItem(sk + "issue-cooker-quantity");
       refresh();
       setIssueSubTab("active-batches");
       return data;
     } catch (error: any) {
-      toast.error(error?.message || "Failed to issue to Cooker");
+      toast.error(error?.message || w("Failed to issue to Cooker"));
     } finally {
       setIsIssuing(false);
     }
@@ -2015,10 +2023,10 @@ export function CookerWorkflow({
         p_cooker_operation_id: operationId,
       });
       if (error) throw error;
-      toast.success("Cooker transfer completed");
+      toast.success(w("Cooker transfer completed"));
       refresh();
     } catch (error: any) {
-      toast.error(error?.message || "Failed to complete Cooker transfer");
+      toast.error(error?.message || w("Failed to complete Cooker transfer"));
     } finally {
       setIsCompletingIssue(false);
     }
@@ -2031,10 +2039,10 @@ export function CookerWorkflow({
         p_holding_entry_id: holdingEntryId,
       });
       if (error) throw error;
-      toast.success("Cooker transfer completed");
+      toast.success(w("Cooker transfer completed"));
       refresh();
     } catch (error: any) {
-      toast.error(error?.message || "Failed to complete Cooker transfer");
+      toast.error(error?.message || w("Failed to complete Cooker transfer"));
     } finally {
       setIsCompletingIssue(false);
     }
@@ -2047,10 +2055,10 @@ export function CookerWorkflow({
         p_cooker_operation_id: operationId,
       });
       if (error) throw error;
-      toast.success("Cooking started");
+      toast.success(w("Cooking started"));
       refresh();
     } catch (error: any) {
-      toast.error(error?.message || "Failed to start cooking");
+      toast.error(error?.message || w("Failed to start cooking"));
     } finally {
       setIsStartingCooking(false);
     }
@@ -2085,11 +2093,11 @@ export function CookerWorkflow({
           payload.cookerOperationId && !payload.plantBatchId ? "combined" : "individual",
       });
       if (error) throw error;
-      toast.success("Cooker analysis saved");
+      toast.success(w("Cooker analysis saved"));
       setAnalysisBatch(null);
       refresh();
     } catch (error: any) {
-      toast.error(error?.message || "Failed to save Cooker analysis");
+      toast.error(error?.message || w("Failed to save Cooker analysis"));
     } finally {
       setIsSavingAnalysis(false);
     }
@@ -2113,7 +2121,7 @@ export function CookerWorkflow({
         })),
       });
       if (error) throw error;
-      toast.success("Cooker unload started");
+      toast.success(w("Cooker unload started"));
       refresh();
       setUnloadOperationId("");
       setSelectedUnloadCookerId("");
@@ -2122,7 +2130,7 @@ export function CookerWorkflow({
       setAllocations([]);
       setUnloadSubTab("active-unload");
     } catch (error: any) {
-      toast.error(error?.message || "Failed to start Cooker unload");
+      toast.error(error?.message || w("Failed to start Cooker unload"));
     } finally {
       setIsStartingUnload(false);
     }
@@ -2174,12 +2182,12 @@ export function CookerWorkflow({
         if (destinationUpdateError) throw destinationUpdateError;
       }
 
-      toast.success("Cooker unload completed");
+      toast.success(w("Cooker unload completed"));
       refresh();
       setUnloadOperationId("");
       setAllocations([]);
     } catch (error: any) {
-      toast.error(error?.message || "Failed to complete Cooker unload");
+      toast.error(error?.message || w("Failed to complete Cooker unload"));
     } finally {
       setIsCompletingUnload(false);
     }
@@ -2210,11 +2218,12 @@ export function CookerWorkflow({
     }));
 
   return (
+    <CookerEquipmentContext.Provider value={equipment}>
     <TabsShell>
       {tab === "issue-to-cooker" ? (
         <Tabs value={issueSubTab} onValueChange={setIssueSubTab} className="space-y-4">
           <TabsList className="w-full justify-start">
-            <TabsTrigger value="select-cooker">Select Cooker</TabsTrigger>
+            <TabsTrigger value="select-cooker">{w("Select Cooker")}</TabsTrigger>
             <TabsTrigger value="active-batches">Active Batches</TabsTrigger>
             <TabsTrigger value="transferred-batches">Transferred Batches</TabsTrigger>
           </TabsList>
@@ -2449,7 +2458,7 @@ export function CookerWorkflow({
                   )}
                 </div>
                 <div className="md:col-span-2">
-                  <Label>Select Cooker</Label>
+                  <Label>{w("Select Cooker")}</Label>
                   <div className="mt-2 grid gap-3 sm:grid-cols-2">
                     {cookers.map((cooker: any) => {
                       const selected = String(cooker.id) === cookerId;
@@ -2463,7 +2472,7 @@ export function CookerWorkflow({
                           key={cooker.id}
                           id={String(cooker.id)}
                           name={cooker.name}
-                          type="Cooker"
+                          type={w("Cooker")}
                           quantity={Number(cooker.quantity || 0)}
                           capacity={cooker.capacity}
                           processes={(() => {
@@ -2504,7 +2513,7 @@ export function CookerWorkflow({
                           graphicWidth="w-[100px]"
                           activity={
                             operation?.status === "cooking"
-                              ? "Cooking"
+                              ? w("Cooking")
                               : operation?.status === "unloading"
                                 ? "Unloading"
                                 : operation?.status === "issued" && !operation.transfer_completed_at
@@ -2522,7 +2531,7 @@ export function CookerWorkflow({
                 </div>
                 <div className="md:col-span-2 mt-4 w-full space-y-2 rounded-2xl border border-border bg-slate-50 p-4">
                   <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Selected cooker quantities
+                    {w("Selected cooker quantities")}
                   </div>
                   {selectedCooker ? (
                     <>
@@ -2543,7 +2552,7 @@ export function CookerWorkflow({
                     </>
                   ) : (
                     <div className="text-sm text-muted-foreground">
-                      Select a Cooker to enter its quantity.
+                      {w("Select a Cooker to enter its quantity.")}
                     </div>
                   )}
                 </div>
@@ -2572,7 +2581,7 @@ export function CookerWorkflow({
                 {!issueHasMatch && issueSourceTotal > 0 && cookerAvailable != null && (
                   <div className="md:col-span-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
                     {issueSourceTotal > Number(cookerAvailable)
-                      ? "Source total exceeds the selected Cooker's available capacity."
+                      ? w("Source total exceeds the selected Cooker's available capacity.")
                       : "Source and destination totals must match."}
                   </div>
                 )}
@@ -2589,7 +2598,7 @@ export function CookerWorkflow({
                   }
                   onClick={() => setConfirmOpen(true)}
                 >
-                  {isIssuing ? "Saving…" : "ISSUE TO COOKER"}
+                  {isIssuing ? "Saving…" : w("ISSUE TO COOKER")}
                 </Button>
               </div>
             </Card>
@@ -2636,7 +2645,7 @@ export function CookerWorkflow({
                                 PLANT BATCH PB{plantBatch?.plant_batch_number ?? "—"}
                               </div>
                               <div className="mt-1 text-xs text-muted-foreground">
-                                {cooker?.name || "Cooker"} · Waiting for Transfer Complete
+                                {cooker?.name || w("Cooker")} · Waiting for Transfer Complete
                               </div>
                             </div>
                             <Badge variant="secondary">{qtl(entry.quantity)} TOTAL</Badge>
@@ -2651,7 +2660,7 @@ export function CookerWorkflow({
                             </div>
                             <div>
                               <div className="font-semibold text-slate-700">DESTINATION</div>
-                              <div>{cooker?.name || "Cooker"}</div>
+                              <div>{cooker?.name || w("Cooker")}</div>
                               <div className="text-muted-foreground">
                                 Entered:{" "}
                                 {entry.entered_at
@@ -2670,9 +2679,9 @@ export function CookerWorkflow({
                           </div>
                           <BatchHistory batchId={entry.plant_batch_id} className="mt-3" />
                           <div className="mt-3 rounded-md border border-blue-200 bg-white/80 p-3 text-sm">
-                            <div className="font-semibold text-slate-700">COOKING HISTORY</div>
+                            <div className="font-semibold text-slate-700">{w("COOKING HISTORY")}</div>
                             <div className="mt-1 text-muted-foreground">
-                              No cooker run history recorded yet.
+                              {w("No cooker run history recorded yet.")}
                             </div>
                             <div className="mt-3 flex items-center justify-between gap-2">
                               <div className="font-semibold text-slate-700">ANALYSIS</div>
@@ -2714,10 +2723,10 @@ export function CookerWorkflow({
                                       <tr key={record.id} className="border-b border-blue-100">
                                         <td className="py-1">
                                           {record.stage === "before"
-                                            ? "Before Cooking"
+                                            ? w("Before Cooking")
                                             : record.stage === "during"
-                                              ? "During Cooking"
-                                              : "After Cooking"}
+                                              ? w("During Cooking")
+                                              : w("After Cooking")}
                                         </td>
                                         <td className="py-1 text-center">
                                           {record.broken != null ? `${record.broken}%` : "—"}
@@ -2811,7 +2820,7 @@ export function CookerWorkflow({
                                     PLANT BATCH PB{plantBatchNumber ?? "—"}
                                   </div>
                                   <div className="mt-1 text-xs text-muted-foreground">
-                                    Paddy Silo → Cooker
+                                    {w("Paddy Silo → Cooker")}
                                   </div>
                                   <div className="mt-1 text-xs text-muted-foreground">
                                     Plant Batches:{" "}
@@ -2879,12 +2888,12 @@ export function CookerWorkflow({
                                 </div>
                                 <div>
                                   <div className="mb-2 text-xs text-muted-foreground">
-                                    To Cookers
+                                    {w("To Cookers")}
                                   </div>
                                   <Badge variant="outline" className="mb-1">
                                     Cooker
                                   </Badge>
-                                  <div className="font-medium">{cooker?.name || "Cooker"}</div>
+                                  <div className="font-medium">{cooker?.name || w("Cooker")}</div>
                                   <div className="text-muted-foreground">
                                     {qtl(operation.quantity)}
                                   </div>
@@ -2962,10 +2971,10 @@ export function CookerWorkflow({
                                 </div>
                               )}
                               <div className="rounded border border-blue-200 bg-white/80 p-3 text-xs">
-                                <div className="mb-2 text-sm font-semibold">COOKING HISTORY</div>
+                                <div className="mb-2 text-sm font-semibold">{w("COOKING HISTORY")}</div>
                                 {cookerRunHistory.length === 0 ? (
                                   <div className="mb-3 text-xs text-muted-foreground">
-                                    No cooker run history recorded yet.
+                                    {w("No cooker run history recorded yet.")}
                                   </div>
                                 ) : (
                                   <div className="mb-2 space-y-1 text-xs text-muted-foreground">
@@ -3010,10 +3019,10 @@ export function CookerWorkflow({
                                             >
                                               <td className="py-1">
                                                 {record.stage === "before"
-                                                  ? "Before Cooking"
+                                                  ? w("Before Cooking")
                                                   : record.stage === "during"
-                                                    ? "During Cooking"
-                                                    : "After Cooking"}
+                                                    ? w("During Cooking")
+                                                    : w("After Cooking")}
                                               </td>
                                               <td className="py-1 text-center">
                                                 {record.broken != null ? `${record.broken}%` : "—"}
@@ -3139,8 +3148,8 @@ export function CookerWorkflow({
                             PLANT BATCH PB{plantBatch?.plant_batch_number ?? "—"}
                           </div>
                           <div className="mt-1 text-xs text-muted-foreground">
-                            {sourceNames.join(", ") || "Paddy Silo"} → {cooker?.name || "Cooker"} ·
-                            Waiting for Start Cooking
+                            {sourceNames.join(", ") || "Paddy Silo"} → {cooker?.name || w("Cooker")} ·
+                            {w("Waiting for Start Cooking")}
                           </div>
                           <div className="mt-1 text-xs font-semibold text-green-700">
                             Transfer Completed:{" "}
@@ -3195,7 +3204,7 @@ export function CookerWorkflow({
                                   : `PLANT BATCHES ${plantBatchNumbers.map((number) => `PB${number}`).join(", ")}`}
                               </div>
                               <div className="mt-1 text-xs text-muted-foreground">
-                                Paddy Silo → Cooker
+                                {w("Paddy Silo → Cooker")}
                               </div>
                               <div className="mt-1 text-xs text-muted-foreground">
                                 Transfer Started:{" "}
@@ -3263,20 +3272,20 @@ export function CookerWorkflow({
                               ))}
                             </div>
                             <div>
-                              <div className="mb-2 text-xs text-muted-foreground">To Cookers</div>
+                              <div className="mb-2 text-xs text-muted-foreground">{w("To Cookers")}</div>
                               <Badge variant="outline" className="mb-1">
                                 Cooker
                               </Badge>
-                              <div className="font-medium">{cooker?.name || "Cooker"}</div>
+                              <div className="font-medium">{cooker?.name || w("Cooker")}</div>
                               <div className="text-muted-foreground">{qtl(operation.quantity)}</div>
                             </div>
                           </div>
 
                           <BatchHistory batchId={operation.id} />
                           <div className="rounded border border-green-200 bg-white/60 p-3 text-xs text-muted-foreground">
-                            <div className="mb-2 font-medium text-slate-700">COOKING HISTORY</div>
+                            <div className="mb-2 font-medium text-slate-700">{w("COOKING HISTORY")}</div>
                             {cookerRunHistory.length === 0 ? (
-                              <div>No cooker run history recorded yet.</div>
+                              <div>{w("No cooker run history recorded yet.")}</div>
                             ) : (
                               <div className="space-y-2">
                                 {cookerRunHistory.map((run: any, index: number) => (
@@ -3443,14 +3452,14 @@ export function CookerWorkflow({
             {tab === "unload-to-silo" && (
               <Tabs value={unloadSubTab} onValueChange={setUnloadSubTab} className="space-y-4">
                 <TabsList className="w-fit">
-                  <TabsTrigger value="cooked-batches">Cooked Batches</TabsTrigger>
+                  <TabsTrigger value="cooked-batches">{w("Cooked Batches")}</TabsTrigger>
                   <TabsTrigger value="active-unload">Active Unload Batches</TabsTrigger>
                   <TabsTrigger value="transferred">Transferred Batches</TabsTrigger>
                 </TabsList>
                 <TabsContent value="cooked-batches">
                   <Card className="p-4">
                     <div className="mb-4 space-y-2">
-                      <Label>Cookers</Label>
+                      <Label>{w("Cookers")}</Label>
                       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         {cookers.map((cooker: any) => (
                           <CookerCard
@@ -3503,12 +3512,12 @@ export function CookerWorkflow({
                         ))}
                       </div>
                       <div className="rounded-2xl border border-border bg-slate-50 p-4">
-                        <div className="text-xs text-muted-foreground">Selected cooker</div>
+                        <div className="text-xs text-muted-foreground">{w("Selected cooker")}</div>
                         {selectedUnloadCooker ? (
                           <>
                             <div className="font-semibold">{selectedUnloadCooker.name}</div>
                             <div className="text-sm text-muted-foreground">
-                              Current cooked batches: {unloadableOperations.length}
+                              {w("Current cooked batches:")} {unloadableOperations.length}
                             </div>
                             <div className="mt-3 space-y-2 rounded-xl border border-border bg-white p-3">
                               <div className="flex items-center justify-between text-sm font-medium">
@@ -3529,14 +3538,14 @@ export function CookerWorkflow({
                           </>
                         ) : (
                           <div className="text-sm text-muted-foreground">
-                            Select a Cooker to enter its quantity.
+                            {w("Select a Cooker to enter its quantity.")}
                           </div>
                         )}
                       </div>
                     </div>
                     <div className="space-y-4">
                       <div className="space-y-3 rounded-2xl border border-border bg-slate-50 p-4">
-                        <Label>Cooked Batches</Label>
+                        <Label>{w("Cooked Batches")}</Label>
                         {selectedUnloadCookerId ? (
                           unloadableOperations.map((operation: any) => {
                             const cookedBatch =
@@ -3557,14 +3566,14 @@ export function CookerWorkflow({
                                 className="w-full justify-between"
                                 onClick={() => setUnloadOperationId(String(operation.id))}
                               >
-                                {cooker?.name || "Cooker"} · CB-{cookedBatch?.batch_number || "—"}
+                                {cooker?.name || w("Cooker")} · CB-{cookedBatch?.batch_number || "—"}
                                 <span>{qtl(cookedBatch?.remaining_quantity)}</span>
                               </Button>
                             );
                           })
                         ) : (
                           <div className="rounded-2xl border border-dashed border-border bg-white p-4 text-sm text-muted-foreground">
-                            Select a Cooker above to view its cooked batches.
+                            {w("Select a Cooker above to view its cooked batches.")}
                           </div>
                         )}
                       </div>
@@ -3577,8 +3586,8 @@ export function CookerWorkflow({
                             </div>
                           </div>
                           <div className="space-y-2 rounded-2xl border border-border bg-white p-4 text-sm text-muted-foreground">
-                            <div className="font-medium">Cooker Details</div>
-                            <div>Cooker: {selectedUnloadCooker?.name || "Cooker"}</div>
+                            <div className="font-medium">{w("Cooker Details")}</div>
+                            <div>{w("Cooker")}: {selectedUnloadCooker?.name || w("Cooker")}</div>
                             <div>Current Quantity: {qtl(unloadSourceTotal)}</div>
                             {unloadMetadata.process && <div>Process: {unloadMetadata.process}</div>}
                             {unloadMetadata.variety && <div>Variety: {unloadMetadata.variety}</div>}
@@ -3603,9 +3612,9 @@ export function CookerWorkflow({
                           </div>
                           <BatchHistory batchId={unloadOperation?.id} className="rounded-2xl p-4" />
                           <div className="space-y-2 rounded-2xl border border-border bg-white p-4 text-sm text-muted-foreground">
-                            <div className="font-medium">Cooker Run History</div>
+                            <div className="font-medium">{w("Cooker Run History")}</div>
                             {unloadRunHistory.length === 0 ? (
-                              <div>No cooker run history recorded yet.</div>
+                              <div>{w("No cooker run history recorded yet.")}</div>
                             ) : (
                               unloadRunHistory.map((run: any, index: number) => (
                                 <div
@@ -3636,7 +3645,7 @@ export function CookerWorkflow({
                           </div>
                           <div className="space-y-2 rounded-2xl border border-border bg-white p-4 text-sm text-muted-foreground">
                             <div className="flex items-center justify-between gap-2">
-                              <div className="font-medium">Cooking Batch Analysis</div>
+                              <div className="font-medium">{w("Cooking Batch Analysis")}</div>
                               {(unloadCookedBatch?.id || unloadCookerPlantBatch?.id) && (
                                 <Button
                                   type="button"
@@ -3677,10 +3686,10 @@ export function CookerWorkflow({
                                       <tr key={record.id} className="border-b border-slate-100">
                                         <td className="py-1">
                                           {record.stage === "before"
-                                            ? "Before Cooking"
+                                            ? w("Before Cooking")
                                             : record.stage === "during"
-                                              ? "During Cooking"
-                                              : "After Cooking"}
+                                              ? w("During Cooking")
+                                              : w("After Cooking")}
                                         </td>
                                         <td className="py-1 text-center">
                                           {record.broken != null ? `${record.broken}%` : "—"}
@@ -3708,7 +3717,7 @@ export function CookerWorkflow({
                               { key: "paddy", label: "Paddy silos" },
                               { key: "mill_paddy", label: "Mill paddy silos" },
                               { key: "godown_silo", label: "Godown silos" },
-                              { key: "cooker", label: "Cookers" },
+                              { key: "cooker", label: w("Cookers") },
                               { key: "godown", label: "Godown" },
                               { key: "rice", label: "Rice silos" },
                               { key: "final_rice", label: "Final rice silos" },
@@ -3954,7 +3963,7 @@ export function CookerWorkflow({
                         )}
                         {!unloadHasMatch && unloadDestinationTotal > unloadSourceTotal && (
                           <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                            Destination total cannot exceed the current Cooker quantity.
+                            {w("Destination total cannot exceed the current Cooker quantity.")}
                           </div>
                         )}
                         <div className="flex gap-2">
@@ -4094,7 +4103,7 @@ export function CookerWorkflow({
                               </Button>
                               {entryBatch?.cooker_analysis_records?.length > 0 ? (
                                 <div className="space-y-2 rounded-md border border-border bg-white p-3 text-xs">
-                                  <div className="font-medium">Cooking Batch Analysis</div>
+                                  <div className="font-medium">{w("Cooking Batch Analysis")}</div>
                                   <div className="overflow-x-auto">
                                     <table className="w-full border-collapse">
                                       <thead>
@@ -4120,10 +4129,10 @@ export function CookerWorkflow({
                                             >
                                               <td className="py-1">
                                                 {record.stage === "before"
-                                                  ? "Before Cooking"
+                                                  ? w("Before Cooking")
                                                   : record.stage === "during"
-                                                    ? "During Cooking"
-                                                    : "After Cooking"}
+                                                    ? w("During Cooking")
+                                                    : w("After Cooking")}
                                               </td>
                                               <td className="py-1 text-center">
                                                 {record.broken != null ? `${record.broken}%` : "—"}
@@ -4240,13 +4249,13 @@ export function CookerWorkflow({
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Confirm Issue to Cooker</DialogTitle>
+            <DialogTitle>{w("Confirm Issue to Cooker")}</DialogTitle>
           </DialogHeader>
           <div className="space-y-2 text-sm">
             <div>Source total: {qtl(issueSourceTotal)}</div>
             <div>Source: {selectedSourceSilos.map((silo: any) => silo.name).join(", ") || "—"}</div>
             <div>
-              Cooker: {cookers.find((item: any) => String(item.id) === cookerId)?.name || ""}
+              {w("Cooker")}: {cookers.find((item: any) => String(item.id) === cookerId)?.name || ""}
             </div>
             <div>Destination total: {qtl(issueDestinationTotal)}</div>
             <div>Process: {sentenceCaseProcess(selectedSourceBatches[0]?.process)}</div>
@@ -4272,6 +4281,7 @@ export function CookerWorkflow({
         onSave={saveAnalysis}
       />
     </TabsShell>
+    </CookerEquipmentContext.Provider>
   );
 }
 

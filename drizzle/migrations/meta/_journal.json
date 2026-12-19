@@ -1,5 +1,20 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797700515055,
+      "tag": "0000_boiler_equipment",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797700718945,
+      "tag": "0001_boiler_history_label",
+      "breakpoints": true
+    }
+  ]
 }

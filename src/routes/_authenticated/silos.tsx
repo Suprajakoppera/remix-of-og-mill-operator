@@ -66,11 +66,13 @@ import {
   getDerivedQty,
 } from "@/lib/inventory";
 
+import { isCookerLikeType } from "@/lib/cooker-equipment";
 const SILO_TYPES = [
   { key: "paddy_silo", label: "Paddy Silo" },
   { key: "mill_paddy_silo", label: "Mill Paddy Silo" },
   { key: "dryer", label: "Dryers" },
   { key: "cooker", label: "Cookers" },
+  { key: "boiler", label: "Boilers" },
   { key: "godown_silos", label: "Godown Silos" },
   { key: "rice_silo", label: "Rice Silo" },
   { key: "final_rice_silo", label: "Final Rice Silos" },
@@ -81,6 +83,7 @@ const TYPE_LABELS: Record<string, string> = {
   mill_paddy_silo: "Mill Paddy Silo",
   dryer: "Dryer",
   cooker: "Cooker",
+  boiler: "Boiler",
   godown_silos: "Godown Silo",
   rice_silo: "Rice Silo",
   final_rice_silo: "Final Rice Silos",
@@ -1589,7 +1592,7 @@ function Page() {
       case "dryer":
         return (silosWithDerivedQty ?? []).filter(
           (silo: StorageSilo) =>
-            ["paddy_silo", "mill_paddy_silo", "cooker"].includes(silo.type) &&
+            ["paddy_silo", "mill_paddy_silo", "cooker", "boiler"].includes(silo.type) &&
             String(silo.id) !== String(transferSourceSilo.id),
         );
       case "mill_paddy_silo":
@@ -1624,7 +1627,7 @@ function Page() {
         return buildMillPaddyEntries(silo.id, dryingEvents ?? []);
       if (silo.type === "dryer")
         return buildCurrentDryerEntries(silo.id, Number(silo.quantity || 0), dryingEvents ?? []);
-      if (silo.type === "cooker") return buildCookerEntries(silo.id, dryingEvents ?? []);
+      if (isCookerLikeType(silo.type)) return buildCookerEntries(silo.id, dryingEvents ?? []);
       if (silo.type === "godown_silos")
         return (godownLotInventory ?? [])
           .filter((lot: any) => String(lot.godown_id) === String(silo.id))
@@ -1675,7 +1678,7 @@ function Page() {
       if (silo.type === "mill_paddy_silo")
         return buildMillPaddyHistoryEntries(silo.id, dryingEvents ?? []);
       if (silo.type === "dryer") return buildDryerHistoryEntries(silo.id, dryingEvents ?? []);
-      if (silo.type === "cooker") return buildCookerHistoryEntries(silo.id, dryingEvents ?? []);
+      if (isCookerLikeType(silo.type)) return buildCookerHistoryEntries(silo.id, dryingEvents ?? []);
       if (silo.type === "godown_silos")
         return (godownLotInventory ?? [])
           .filter((lot: any) => String(lot.godown_id) === String(silo.id))
@@ -1880,7 +1883,7 @@ function Page() {
       );
     }
 
-    if (selectedSilo.type === "cooker") {
+    if (isCookerLikeType(selectedSilo.type)) {
       return attachAnalysis(buildCookerEntries(selectedSilo.id, dryingEvents ?? []));
     }
 
@@ -1958,7 +1961,7 @@ function Page() {
       return buildDryerHistoryEntries(selectedSilo.id, dryingEvents ?? []);
     }
 
-    if (selectedSilo.type === "cooker") {
+    if (isCookerLikeType(selectedSilo.type)) {
       return buildCookerHistoryEntries(selectedSilo.id, dryingEvents ?? []);
     }
 
@@ -2996,7 +2999,7 @@ function Page() {
                                 dryingEvents ?? [],
                               );
                             }
-                            if (silo.type === "cooker")
+                            if (isCookerLikeType(silo.type))
                               return buildCookerEntries(silo.id, dryingEvents ?? []);
                             if (silo.type === "godown_silos")
                               return (godownLotInventory ?? [])
@@ -3044,7 +3047,7 @@ function Page() {
                               return buildMillPaddyHistoryEntries(silo.id, dryingEvents ?? []);
                             if (silo.type === "dryer")
                               return buildDryerHistoryEntries(silo.id, dryingEvents ?? []);
-                            if (silo.type === "cooker")
+                            if (isCookerLikeType(silo.type))
                               return buildCookerHistoryEntries(silo.id, dryingEvents ?? []);
                             if (silo.type === "godown_silos")
                               return (godownLotInventory ?? [])
@@ -3139,7 +3142,7 @@ function Page() {
                           const displayProcesses =
                             unloadMetadata.process
                               ? [sentenceCaseProcess(String(unloadMetadata.process))]
-                              : silo.type === "cooker" && cookerMetadata?.process && quantity > 0
+                              : isCookerLikeType(silo.type) && cookerMetadata?.process && quantity > 0
                                 ? [cookerMetadata.process]
                               : siloProcesses.length > 0
                                 ? siloProcesses
@@ -3147,7 +3150,7 @@ function Page() {
                           const displayVarieties =
                             unloadMetadata.variety
                               ? [String(unloadMetadata.variety)]
-                              : silo.type === "cooker" && cookerMetadata?.variety && quantity > 0
+                              : isCookerLikeType(silo.type) && cookerMetadata?.variety && quantity > 0
                                 ? [cookerMetadata.variety]
                               : siloVarieties.length > 0
                                 ? siloVarieties
@@ -3157,7 +3160,7 @@ function Page() {
                           const persistedLoadedAt = silo.loaded_at;
                           const persistedLoadingStartedAt = silo.loading_started_at;
                           const currentCookerOperation =
-                            silo.type === "cooker"
+                            isCookerLikeType(silo.type)
                               ? (cookerOperations as any[]).find(
                                   (operation) =>
                                     String(operation.cooker_id) === String(silo.id) &&
@@ -3167,7 +3170,7 @@ function Page() {
                                 )
                               : null;
                           const cardActivity =
-                            silo.type === "cooker"
+                            isCookerLikeType(silo.type)
                               ? currentCookerOperation?.status === "cooking"
                                 ? "Cooking"
                                 : currentCookerOperation?.status === "issued" &&
@@ -3256,14 +3259,14 @@ function Page() {
                                   ? latestEntryProcessDone
                                   : unloadMetadata.process_done
                                   ? String(unloadMetadata.process_done)
-                                  : silo.type === "cooker"
+                                  : isCookerLikeType(silo.type)
                                   ? (quantity > 0 ? cookerProcessDoneById.get(String(silo.id)) : undefined)
                                   : undefined
                               }
                               total_run_time_seconds={
                                 silo.type === "dryer"
                                   ? (dryerRuntimeSecondsById.get(String(silo.id)) ?? null)
-                                  : silo.type === "cooker"
+                                  : isCookerLikeType(silo.type)
                                     ? (cookerRuntimeSecondsById.get(String(silo.id)) ?? null)
                                     : null
                               }

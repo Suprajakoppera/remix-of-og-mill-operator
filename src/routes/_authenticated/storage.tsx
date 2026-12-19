@@ -54,6 +54,8 @@ function Storage() {
         return t("Polisher");
       case "cooker":
         return t("Cooker");
+      case "boiler":
+        return t("Boiler");
       default:
         return value.replace(/_/g, " ");
     }
@@ -163,6 +165,7 @@ function Storage() {
                 <option value="final_rice_silo">{t("Final Rice Silo")}</option>
                 <option value="polisher">{t("Polisher")}</option>
                 <option value="cooker">{t("Cooker")}</option>
+                <option value="boiler">{t("Boiler")}</option>
               </select>
             </div>
             <div>

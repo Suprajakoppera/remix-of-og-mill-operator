@@ -39,8 +39,9 @@ const RUN_LABELS: Record<HistoryRun["process_done"], string> = {
   steam: "Steam",
 };
 
-function analysisStageLabel(stage: string | null, kind: HistoryStage["kind"]) {
-  const step = kind === "dry" ? "Drying" : "Cooking";
+function analysisStageLabel(stage: string | null, kind: HistoryStage["kind"], stageLabel = "") {
+  // A stage done in a boiler is labelled "Boiling Batch N" by the database.
+  const step = kind === "dry" ? "Drying" : stageLabel.startsWith("Boiling") ? "Boiling" : "Cooking";
   if (stage === "before") return `Before ${step}`;
   if (stage === "during") return `During ${step}`;
   if (stage === "after") return `After ${step}`;
@@ -173,7 +174,7 @@ export function BatchHistory({
                 <div className="mt-1 border-t border-slate-200 pt-1">
                   {stage.analyses.map((record) => (
                     <div key={record.id}>
-                      <span className="font-medium">{analysisStageLabel(record.stage, stage.kind)}:</span>{" "}
+                      <span className="font-medium">{analysisStageLabel(record.stage, stage.kind, stage.label)}:</span>{" "}
                       Broken {record.broken ?? "—"}% · Rice {record.rice ?? "—"}% · Discolour{" "}
                       {record.discolour_grain ?? "—"}% · Moisture {record.moisture ?? "—"}%
                     </div>

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLanguage } from "@/lib/language";
+import { useEquipmentWords } from "@/lib/cooker-equipment";
 
 type CookerAnalysisStage = "before" | "during" | "after";
 
@@ -52,6 +53,7 @@ export function CookerAnalysisDialog({
   onSave,
 }: CookerAnalysisDialogProps) {
   const { t } = useLanguage();
+  const w = useEquipmentWords();
   const [formData, setFormData] = useState(initialForm());
   const [validationError, setValidationError] = useState("");
 
@@ -121,17 +123,17 @@ export function CookerAnalysisDialog({
       >
         <div className="space-y-4">
           <div>
-            <div className="text-2xl font-semibold">{t("COOKER ANALYSIS")}</div>
+            <div className="text-2xl font-semibold">{w(t("COOKER ANALYSIS"))}</div>
             <div className="mt-2 text-sm text-muted-foreground">
               {t("Batch:")}{" "}
               {cookerBatch?.plantBatchId
                 ? t("PLANT BATCH {batchNumber}", { batchNumber: cookerBatch.batchNumber ?? cookerBatch.plantBatchId })
                 : cookerBatch?.cookerOperationId
-                ? t("COMBINED COOKER ANALYSIS")
+                ? w(t("COMBINED COOKER ANALYSIS"))
                 : cookerBatch?.id
                 ? cookerBatch.combined
-                  ? t("COMBINED COOKER ANALYSIS")
-                  : t("{batchType} {batchNumber}", { batchType: t(cookerBatch.batchType === "plant" ? "COOKING BATCH" : "COOKED BATCH"), batchNumber: cookerBatch.batchNumber ?? cookerBatch.id })
+                  ? w(t("COMBINED COOKER ANALYSIS"))
+                  : t("{batchType} {batchNumber}", { batchType: w(t(cookerBatch.batchType === "plant" ? "COOKING BATCH" : "COOKED BATCH")), batchNumber: cookerBatch.batchNumber ?? cookerBatch.id })
                 : "—"}
             </div>
           </div>
@@ -148,10 +150,10 @@ export function CookerAnalysisDialog({
                   />
                   <span>
                     {stage === "before"
-                      ? t("Before Cooking")
+                      ? w(t("Before Cooking"))
                       : stage === "during"
-                        ? t("During Cooking")
-                        : t("After Cooking")}
+                        ? w(t("During Cooking"))
+                        : w(t("After Cooking"))}
                   </span>
                 </label>
               ))}
