@@ -6,6 +6,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { ALL_ROLES, ROLE_LABELS } from "./format";
 import { normalizeAllowedTabs } from "./tab-access";
 import {
+  buildMasterResetBackup,
   createAccount,
   createFirstOwner,
   deleteAccount,
@@ -134,4 +135,11 @@ export const ownerMasterReset = createServerFn({ method: "POST" })
     await assertOwner(context.supabase, context.userId);
     await runMasterReset();
     return { ok: true };
+  });
+
+export const ownerExportBackup = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertOwner(context.supabase, context.userId);
+    return { sql: await buildMasterResetBackup() };
   });

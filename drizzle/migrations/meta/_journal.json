@@ -1,5 +1,13 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797687166204,
+      "tag": "0000_backup_export_server_only",
+      "breakpoints": true
+    }
+  ]
 }

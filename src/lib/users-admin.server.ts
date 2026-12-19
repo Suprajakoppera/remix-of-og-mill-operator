@@ -141,3 +141,14 @@ export async function runMasterReset() {
     throw new Error("Reset failed");
   }
 }
+
+/** Builds the full SQL backup. Callers must confirm the Owner first. */
+export async function buildMasterResetBackup(): Promise<string> {
+  const { data, error } = await supabaseAdmin.rpc("export_master_reset_backup");
+  if (error) {
+    console.error("Backup export failed:", error);
+    throw new Error("Backup failed");
+  }
+  if (typeof data !== "string" || !data) throw new Error("Backup was empty");
+  return data;
+}

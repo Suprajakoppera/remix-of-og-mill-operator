@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/lib/db";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,18 +8,18 @@ import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useLanguage } from "@/lib/language";
 import { useServerFn } from "@tanstack/react-start";
-import { ownerMasterReset } from "@/lib/users-admin.functions";
+import { ownerExportBackup, ownerMasterReset } from "@/lib/users-admin.functions";
 
 export function MasterResetDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const { t } = useLanguage();
   const qc = useQueryClient() as any;
   const [confirm, setConfirm] = useState("");
   const runReset = useServerFn(ownerMasterReset);
+  const exportBackup = useServerFn(ownerExportBackup);
 
   const backup = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.rpc("export_master_reset_backup" as any);
-      if (error) throw error;
+      const { sql: data } = await exportBackup();
       if (!data) throw new Error("Backup was empty");
       const blob = new Blob([data], { type: "application/sql" });
       const url = URL.createObjectURL(blob);
