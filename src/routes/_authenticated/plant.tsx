@@ -3890,128 +3890,142 @@ function PlantPage() {
 
   const transferredUnloadBatches: typeof activeUnloadBatches = (transferredUnloadBatchesDb as any[]).map(toUnloadBatchDisplay);
 
-  const renderUnloadBatchList = (batches: typeof activeUnloadBatches, transferred: boolean) => (
-              <Card className={`p-4 ${transferred ? "border-green-200 bg-green-50" : "border-orange-200 bg-orange-50"}`}>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-lg font-semibold">{transferred ? t("Transferred Batches") : t("Active Batches")}</Label>
-                    <Badge variant="secondary">{batches.length}{' '}{transferred ? t("transferred") : t("pending")}</Badge>
-                  </div>
-
-                  <div className="space-y-4">
-                    {batches.length === 0 ? (
-                      <div className="rounded border border-dashed bg-white p-4 text-center text-sm text-muted-foreground">
-                        {transferred ? t("No transferred batches") : t("No active batches")}
+  const renderUnloadBatchList = (batches: typeof activeUnloadBatches, transferred: boolean) => {
+    if (batches.length === 0) {
+      return (
+        <Card className="p-6 text-center text-sm text-muted-foreground">
+          {transferred ? t("No transferred batches") : t("No active batches")}
+        </Card>
+      );
+    }
+    const allPlaces: any[] = [...(paddySilos || []), ...(dryers || []), ...(godowns || []), ...(cookers || [])];
+    const uniqueText = (values: any[]) =>
+      Array.from(new Set(values.map((value) => String(value || "").trim()).filter(Boolean)));
+    return (
+      <div className="space-y-4">
+        {batches.map((activeBatch) => {
+          const tone = transferred ? "border-green-200" : "border-blue-200";
+          const fromTotal = Number(activeBatch.totalQuantity || 0);
+          const toTotal = activeBatch.unloadDestinations.reduce((sum, d) => sum + d.qty, 0);
+          const sourceProcesses = uniqueText(activeBatch.uniqueProcesses).map((p) => sentenceCaseProcess(normalizeProcess(p)));
+          const sourceVarieties = uniqueText(activeBatch.uniqueVarieties);
+          const destinationPlaces = activeBatch.unloadDestinations.map((dest) =>
+            allPlaces.find((place: any) => String(place.id) === String(dest.destId)),
+          );
+          const destinationProcesses = uniqueText(destinationPlaces.map((place: any) => place?.loading_process)).map((p) =>
+            sentenceCaseProcess(normalizeProcess(p)),
+          );
+          const destinationVarieties = uniqueText(destinationPlaces.map((place: any) => place?.loading_variety));
+          const processDone = formatBatchProcessTimes(activeBatch.driedBatchId);
+          return (
+            <Card
+              key={activeBatch.id}
+              className={`${transferred ? "border-green-200 bg-green-50" : "border-blue-200 bg-blue-50"} p-4`}
+            >
+              <div className="space-y-3">
+                <div className={`flex items-start justify-between border-b ${tone} pb-3`}>
+                  <div>
+                    <div className="text-lg font-semibold">{t("DRIED PLANT BATCH")}{' '}{activeBatch.driedBatchNumber}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {t("Unload to Silo")} · {transferred ? t("Transfer Completed") : t("Waiting for Transfer Complete")}
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {t("Transfer Started")}: {new Date(activeBatch.createdAt).toLocaleString(getIntlLocale())}
+                    </div>
+                    {transferred && activeBatch.completedAt ? (
+                      <div className="mt-1 text-xs font-medium text-green-700">
+                        {t("Transfer Completed")}: {new Date(activeBatch.completedAt).toLocaleString(getIntlLocale())}
                       </div>
                     ) : null}
-                    {batches.map((activeBatch) => (
-                      <Card key={activeBatch.id} className="p-4 bg-white border-border space-y-4">
-                        {/* Header */}
-                        <div className="flex items-start justify-between pb-3 border-b border-border">
-                          <div>
-                            <div className="text-lg font-semibold">{t("DRIED PLANT BATCH")}{' '}{activeBatch.driedBatchNumber}</div>
-                            <div className="text-sm text-muted-foreground mt-1">
-                              {t("Status:")}{' '}<span className={`font-medium ${transferred ? "text-green-600" : "text-orange-600"}`}>{transferred ? t("TRANSFERRED") : t("TRANSFER PENDING")}</span>
-                            </div>
-                            <div className="text-sm text-muted-foreground">{t("Transfer Started")}: {fmtDateTime(new Date(activeBatch.createdAt))}</div>
-                            {transferred && activeBatch.completedAt ? (
-                              <div className="text-sm font-medium text-green-700">{t("Transfer Completed")}: {fmtDateTime(new Date(activeBatch.completedAt))}</div>
-                            ) : null}
-                            <div className="text-sm text-muted-foreground">{t("Dryer:")}{' '}{activeBatch.drierName}</div>
-                            {activeBatch.uniqueProcesses.length > 0 && (
-                              <div className="text-sm text-muted-foreground">{t("Process:")}{' '}{activeBatch.uniqueProcesses.map((p: string) => sentenceCaseProcess(normalizeProcess(p))).join(", ")}</div>
-                            )}
-                            {activeBatch.uniqueVarieties.length > 0 && (
-                              <div className="text-sm text-muted-foreground">{t("Variety:")}{' '}{activeBatch.uniqueVarieties.join(", ")}</div>
-                            )}
-                            {formatBatchProcessTimes(activeBatch.driedBatchId) && (
-                              <div className="text-sm text-muted-foreground">{t("Process Done")}: {formatBatchProcessTimes(activeBatch.driedBatchId)}</div>
-                            )}
-                          </div>
-                          <Badge variant="outline">{ton(activeBatch.totalQuantity)}</Badge>
+                  </div>
+                  <Badge variant="secondary">
+                    {qtl(fromTotal)} → {qtl(toTotal)} {Math.abs(fromTotal - toTotal) < 0.0001 ? "✓" : "✗"}
+                  </Badge>
+                </div>
+                <div className={`grid gap-3 rounded-md border ${tone} ${transferred ? "bg-green-100/70" : "bg-blue-100/70"} p-3 text-sm sm:grid-cols-2`}>
+                  <div>
+                    <div className="font-semibold text-slate-700">{t("SOURCE")}</div>
+                    <div>{t("Process")}: {sourceProcesses.join(" • ") || "—"}</div>
+                    <div>{t("Variety")}: {sourceVarieties.join(" • ") || "—"}</div>
+                    {processDone ? <div>{t("Process Done")}: {processDone}</div> : null}
+                  </div>
+                  <div>
+                    <div className="font-semibold text-slate-700">{t("DESTINATION")}</div>
+                    <div>{t("Process")}: {destinationProcesses.join(" • ") || "—"}</div>
+                    <div>{t("Variety")}: {destinationVarieties.join(" • ") || "—"}</div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <div className="mb-2 text-xs text-muted-foreground">{t("From Dryers")}</div>
+                    <div className="mb-2">
+                      <Badge variant="outline" className="mb-1">{t("Dryer")} 1</Badge>
+                      <div className="font-medium">{activeBatch.drierName}</div>
+                      <div className="font-medium">{t("DRIED PLANT BATCH")}{' '}{activeBatch.driedBatchNumber}</div>
+                      {(activeBatch.sourceDetails ?? []).map((source: any, idx: number) => (
+                        <div key={idx} className="text-xs text-muted-foreground">
+                          {t("PLANT BATCH")} {source.plantBatchNumber} · {qtl(source.sourceQuantity)}
                         </div>
-
-                        {/* Source Plant Batches */}
-                        {activeBatch.sourceDetails && activeBatch.sourceDetails.length > 0 && (
-                          <div className="space-y-2">
-                            <div className="text-sm font-medium">{t("Source Plant Batches")}</div>
-                            {activeBatch.sourceDetails.map((source: any, idx: number) => (
-                              <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
-                                <div className="font-semibold">{source.plantBatchNumber}</div>
-                                <div className="text-muted-foreground">{t("Qty:")}{' '}{qtl(source.sourceQuantity)}</div>
-                                {source.process && <div className="text-muted-foreground">{t("Process:")}{' '}{sentenceCaseProcess(normalizeProcess(source.process))}</div>}
-                                {source.variety && <div className="text-muted-foreground">{t("Variety:")}{' '}{source.variety}</div>}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Drying History */}
-                        {activeBatch.dryerRunHistory && activeBatch.dryerRunHistory.length > 0 && (
-                          <div className="space-y-2">
-                            <div className="text-sm font-medium">{t("Drying History")}</div>
-                            {activeBatch.dryerRunHistory.map((run: any, idx: number) => (
-                              <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
-                                <div className="font-semibold">{t("Cycle")}{' '}{idx + 1}</div>
-                                {run.started_at && <div className="text-muted-foreground">{t("Started:")}{' '}{fmtDateTime(new Date(run.started_at))}</div>}
-                                {run.ended_at && <div className="text-muted-foreground">{t("Ended:")}{' '}{fmtDateTime(new Date(run.ended_at))}</div>}
-                                <div className="text-muted-foreground">{t("Duration:")}{' '}{formatSeconds(run.durationSeconds)}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        <BatchHistory batchId={activeBatch.driedBatchId} showTotals={false} />
-
-                        {/* Unload Destinations */}
-                        <div className="space-y-2">
-                          <div className="text-sm font-medium">{t("Unload Destinations")}</div>
-                          {activeBatch.unloadDestinations.map((dest, idx) => (
-                            <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
-                              <div className="flex items-center justify-between">
-                                <span className="font-semibold">{idx + 1}. {dest.destName}</span>
-                                <span className="text-muted-foreground font-medium">{ton(dest.qty)}</span>
-                              </div>
-                              <div className="text-muted-foreground">{t("Type:")}{' '}{dest.destType}</div>
-                              {dest.lotNumber && <div className="text-muted-foreground">{t("Lot:")}{' '}{dest.lotNumber}</div>}
-                            </div>
-                          ))}
-                          <div className="pt-2 border-t border-border mt-3">
-                            <div className="flex justify-between items-center font-semibold">
-                              <span>{transferred ? t("Total Transferred:") : t("Total to Transfer:")}</span>
-                              <span>{ton(activeBatch.unloadDestinations.reduce((sum, d) => sum + d.qty, 0))}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* TRANSFER COMPLETE Button */}
-                        {!transferred && (
-                        <div className="pt-3 flex gap-2">
-                          <Button
-                            className="flex-1 h-10"
-                            variant="destructive"
-                            disabled={cancelUnloadBatch.isPending || completeUnloadBatch.isPending}
-                            onClick={() => cancelUnloadBatch.mutate({ activeUnloadBatchId: activeBatch.id })}
-                          >
-                            {cancelUnloadBatch.isPending ? "Cancelling…" : t("Cancel")}</Button>
-                          <Button
-                            className="flex-1 h-10 bg-green-600 hover:bg-green-700"
-                            disabled={completeUnloadBatch.isPending}
-                            onClick={() => {
-                              // Complete the unload batch (finalize transfer from database)
-                              completeUnloadBatch.mutate({ activeUnloadBatchId: activeBatch.id });
-                            }}
-                          >
-                            {completeUnloadBatch.isPending ? "Completing Transfer…" : "TRANSFER COMPLETE"}
-                          </Button>
-                        </div>
-                        )}
-                      </Card>
+                      ))}
+                      <div className="text-muted-foreground">{ton(fromTotal)}</div>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="mb-2 text-xs text-muted-foreground">{t("To Silos")}</div>
+                    {activeBatch.unloadDestinations.map((dest, idx) => (
+                      <div key={idx} className="mb-2">
+                        <Badge variant="outline" className="mb-1">{t(dest.destType)} {idx + 1}</Badge>
+                        <div className="font-medium">{dest.destName}</div>
+                        {dest.lotNumber ? <div className="font-medium">{t("Lot:")}{' '}{dest.lotNumber}</div> : null}
+                        <div className="text-muted-foreground">{ton(dest.qty)}</div>
+                      </div>
                     ))}
                   </div>
                 </div>
-              </Card>
-  );
+                <BatchHistory batchId={activeBatch.driedBatchId} showTotals={false} />
+                <div className={`rounded border ${tone} bg-white/80 p-3 text-xs`}>
+                  <div className="mb-2 text-sm font-semibold">{t("DRYING HISTORY")}</div>
+                  {activeBatch.dryerRunHistory && activeBatch.dryerRunHistory.length > 0 ? (
+                    <div className="space-y-2">
+                      {activeBatch.dryerRunHistory.map((run: any, idx: number) => (
+                        <div key={idx} className="rounded bg-slate-50 p-2">
+                          <div className="font-semibold">{t("Cycle")}{' '}{idx + 1}</div>
+                          {run.started_at && <div className="text-muted-foreground">{t("Started:")}{' '}{fmtDateTime(new Date(run.started_at))}</div>}
+                          {run.ended_at && <div className="text-muted-foreground">{t("Ended:")}{' '}{fmtDateTime(new Date(run.ended_at))}</div>}
+                          <div className="text-muted-foreground">{t("Duration:")}{' '}{formatSeconds(run.durationSeconds)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-muted-foreground">{t("No dryer run history recorded yet.")}</div>
+                  )}
+                </div>
+                {!transferred && (
+                  <div className="flex gap-2">
+                    <Button
+                      className="h-10"
+                      variant="outline"
+                      disabled={cancelUnloadBatch.isPending || completeUnloadBatch.isPending}
+                      onClick={() => cancelUnloadBatch.mutate({ activeUnloadBatchId: activeBatch.id })}
+                    >
+                      {cancelUnloadBatch.isPending ? t("Cancelling…") : t("Cancel")}
+                    </Button>
+                    <Button
+                      className="h-10 flex-1 bg-green-600 hover:bg-green-700"
+                      disabled={completeUnloadBatch.isPending || cancelUnloadBatch.isPending}
+                      onClick={() => completeUnloadBatch.mutate({ activeUnloadBatchId: activeBatch.id })}
+                    >
+                      {completeUnloadBatch.isPending ? t("Completing…") : t("TRANSFER COMPLETE")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="max-w-6xl mx-auto">
