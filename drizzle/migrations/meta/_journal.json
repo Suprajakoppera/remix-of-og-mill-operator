@@ -1,34 +1,5 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1797681710908,
-      "tag": "0000_plant_dryer_lifecycle",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1797681820868,
-      "tag": "0001_plant_start_dryer_order",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1797682091528,
-      "tag": "0002_plant_cooker_lifecycle",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1797682338330,
-      "tag": "0003_plant_batch_process_summary",
-      "breakpoints": true
-    }
-  ]
+  "entries": []
 }
