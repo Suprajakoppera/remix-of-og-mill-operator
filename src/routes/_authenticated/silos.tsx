@@ -105,51 +105,52 @@ type StorageSilo = {
   unloading_qty?: number | string | null;
 };
 
-function buildCookerUnloadEntries(
-  siloId: string,
-  events: any[] = [],
+/**
+ * Silo contents come from the movement record, so a batch disappears once it has left the silo.
+ * Batches that came out of a cooker get their cooking analysis attached, and the list never
+ * adds up to more than the silo actually holds (oldest stock is taken as the part that left).
+ */
+function finalizeSiloEntries(
+  entries: InventoryEntry[],
+  siloQuantity: number,
   operations: any[] = [],
 ): InventoryEntry[] {
-  return events
-    .filter(
-      (event: any) =>
-        event.event_type === "loaded" &&
-        String(event.physical_place_id) === String(siloId),
-    )
-    .map((event: any, index: number) => {
-      const operation = operations.find(
-        (item: any) => String(item.id) === String(event.workflow_id),
-      );
-      const cookerBatch = Array.isArray(operation?.cooker_plant_batches)
-        ? operation.cooker_plant_batches[0]
-        : operation?.cooker_plant_batches;
-      const cookedBatch = Array.isArray(operation?.cooked_plant_batches)
-        ? operation.cooked_plant_batches[0]
-        : operation?.cooked_plant_batches;
-      const metadata = event.metadata ?? {};
-      return {
-        id: `cooker-unload-${event.workflow_id}-${index}`,
-        lotNumber: String(metadata.lot_number || "—"),
-        quantity: Number(event.quantity || 0),
-        variety: String(metadata.variety || cookedBatch?.variety || cookerBatch?.variety || "—"),
-        processStage: String(metadata.process || cookedBatch?.process || cookerBatch?.process || "—"),
-        processDone: String(metadata.process_done || cookerBatch?.process_done || operation?.process_done || "—"),
-        sourceLabel: `Cooking Batch ${cookerBatch?.batch_number ?? "—"}`,
-        loadedAt: event.event_at || null,
-        unloadedAt: null,
-        analysisRecords:
-          cookedBatch?.cooker_analysis_records ?? cookerBatch?.cooker_analysis_records ?? [],
-        movementHistory: [
-          {
-            id: `cooker-unload-${event.workflow_id}-${index}-load`,
-            label: "Received from cooker",
-            qty: Number(event.quantity || 0),
-            createdAt: event.event_at || null,
-          },
-        ],
-      };
-    })
-    .filter((entry) => entry.quantity > 0);
+  let surplus = entries.reduce((sum, entry) => sum + Number(entry.quantity || 0), 0) - siloQuantity;
+  const sorted = [...entries].sort(
+    (a, b) => new Date(a.loadedAt || 0).getTime() - new Date(b.loadedAt || 0).getTime(),
+  );
+  const kept: InventoryEntry[] = [];
+  sorted.forEach((entry) => {
+    let quantity = Number(entry.quantity || 0);
+    if (surplus > 0.0005) {
+      const removed = Math.min(surplus, quantity);
+      quantity -= removed;
+      surplus -= removed;
+    }
+    if (quantity <= 0.0005) return;
+    let analysisRecords = entry.analysisRecords;
+    if (entry.sourceType === "cooked_plant_batch" && entry.sourceBatchId) {
+      for (const operation of operations) {
+        const cooked = Array.isArray(operation?.cooked_plant_batches)
+          ? operation.cooked_plant_batches
+          : operation?.cooked_plant_batches
+            ? [operation.cooked_plant_batches]
+            : [];
+        const match = cooked.find((item: any) => String(item.id) === String(entry.sourceBatchId));
+        if (!match) continue;
+        const cookerBatch = Array.isArray(operation.cooker_plant_batches)
+          ? operation.cooker_plant_batches[0]
+          : operation.cooker_plant_batches;
+        analysisRecords = [
+          ...(match.cooker_analysis_records ?? []),
+          ...(cookerBatch?.cooker_analysis_records ?? []),
+        ];
+        break;
+      }
+    }
+    kept.push({ ...entry, quantity, analysisRecords });
+  });
+  return kept;
 }
 
 function formatStoredTon(value: number | string | null | undefined) {
@@ -1068,7 +1069,7 @@ function Page() {
         await supabase
           .from("drying_events")
           .select(
-            "id, qty, status, dryer_id, paddy_silo_id, unload_silo_id, plant_batch_id, drying_session_id, dried_plant_batch_id, dried_plant_batches(batch_number), created_at, unloaded_at, process, variety, issued_group_key, paddy_issued_for_production!drying_events_paddy_issued_for_production_id_fkey(issue_name, process, paddy_batches(batch_number, owner_name, variety, paddy_intakes(lot_number)))",
+            "id, qty, status, dryer_id, paddy_silo_id, unload_silo_id, plant_batch_id, drying_session_id, dried_plant_batch_id, cooked_plant_batch_id, dried_plant_batches(batch_number), created_at, unloaded_at, process, variety, process_done, issued_group_key, paddy_issued_for_production!drying_events_paddy_issued_for_production_id_fkey(issue_name, process, paddy_batches(batch_number, owner_name, variety, paddy_intakes(lot_number)))",
           )
           .order("created_at", { ascending: false })
       ).data ?? [],
@@ -1808,10 +1809,8 @@ function Page() {
           analysisRecords,
         };
       });
-    const addCookerUnloadEntries = (entries: InventoryEntry[]) => [
-      ...entries,
-      ...buildCookerUnloadEntries(selectedSilo.id, cookerUnloadEvents, cookerOperations),
-    ];
+    const addCookerUnloadEntries = (entries: InventoryEntry[]) =>
+      finalizeSiloEntries(entries, Number(selectedSilo.quantity || 0), cookerOperations as any[]);
 
     if (selectedSilo.type === "paddy_silo") {
       return addCookerUnloadEntries(
@@ -2985,14 +2984,9 @@ function Page() {
                               return buildFinalRiceEntries(silo.id, finalRiceDestinations ?? []);
                             return [] as InventoryEntry[];
                           })();
-                          const inventoryEntries = [
-                            ...baseInventoryEntries,
-                            ...buildCookerUnloadEntries(
-                              silo.id,
-                              cookerUnloadEvents,
-                              cookerOperations,
-                            ),
-                          ];
+                          const inventoryEntries: InventoryEntry[] = ["paddy_silo", "mill_paddy_silo"].includes(silo.type)
+                            ? finalizeSiloEntries(baseInventoryEntries as InventoryEntry[], quantity, cookerOperations as any[])
+                            : (baseInventoryEntries as InventoryEntry[]);
                           const siloHistoryEntries = (() => {
                             if (silo.type === "paddy_silo")
                               return buildPaddyHistoryEntries(
@@ -3071,19 +3065,47 @@ function Page() {
                             ),
                           );
                           const cookerMetadata = cookerMetadataById.get(String(silo.id));
-                          const unloadMetadata = latestUnloadMetadataBySiloId.get(String(silo.id))?.metadata ?? {};
+                          // The last unload only describes the silo while that stock is still in it.
+                          const unloadMetadata =
+                            quantity > 0 && inventoryEntries.length === 0
+                              ? (latestUnloadMetadataBySiloId.get(String(silo.id))?.metadata ?? {})
+                              : {};
+                          const latestEntryProcessDone = [...inventoryEntries]
+                            .sort(
+                              (a, b) =>
+                                new Date(b.loadedAt || 0).getTime() - new Date(a.loadedAt || 0).getTime(),
+                            )
+                            .find((entry) => entry.processDone)?.processDone;
+                          const storedProcesses =
+                            quantity > 0 && silo.loading_process
+                              ? String(silo.loading_process)
+                                  .split(",")
+                                  .map((value) => sentenceCaseProcess(value.trim()))
+                                  .filter(Boolean)
+                              : [];
+                          const storedVarieties =
+                            quantity > 0 && silo.loading_variety
+                              ? String(silo.loading_variety)
+                                  .split(",")
+                                  .map((value) => value.trim())
+                                  .filter(Boolean)
+                              : [];
                           const displayProcesses =
                             unloadMetadata.process
                               ? [sentenceCaseProcess(String(unloadMetadata.process))]
-                              : silo.type === "cooker" && cookerMetadata?.process
+                              : silo.type === "cooker" && cookerMetadata?.process && quantity > 0
                                 ? [cookerMetadata.process]
-                              : siloProcesses;
+                              : siloProcesses.length > 0
+                                ? siloProcesses
+                                : storedProcesses;
                           const displayVarieties =
                             unloadMetadata.variety
                               ? [String(unloadMetadata.variety)]
-                              : silo.type === "cooker" && cookerMetadata?.variety
+                              : silo.type === "cooker" && cookerMetadata?.variety && quantity > 0
                                 ? [cookerMetadata.variety]
-                              : siloVarieties;
+                              : siloVarieties.length > 0
+                                ? siloVarieties
+                                : storedVarieties;
                           // prefer persisted activity and timestamps from the storage place row
                           const persistedActivity = silo.activity_status;
                           const persistedLoadedAt = silo.loaded_at;
@@ -3175,10 +3197,12 @@ function Page() {
                               unloading_started_at={null}
                               movement_destination_name={activeUnloadDestinationName}
                               processDoneLabel={
-                                unloadMetadata.process_done
+                                latestEntryProcessDone
+                                  ? latestEntryProcessDone
+                                  : unloadMetadata.process_done
                                   ? String(unloadMetadata.process_done)
                                   : silo.type === "cooker"
-                                  ? cookerProcessDoneById.get(String(silo.id))
+                                  ? (quantity > 0 ? cookerProcessDoneById.get(String(silo.id)) : undefined)
                                   : ["paddy_silo", "mill_paddy_silo"].includes(silo.type)
                                     ? processHistoryBySourceSiloId.get(String(silo.id)) ||
                                       cookerProcessDoneBySourceSiloId.get(String(silo.id))

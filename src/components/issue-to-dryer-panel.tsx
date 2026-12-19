@@ -196,9 +196,9 @@ export function IssueToDryerPanel() {
         await supabase
           .from("drying_events")
           .select(
-            "id, drying_session_id, paddy_silo_id, dryer_id, qty, status, created_at, unloaded_at, process, variety, silo_selection_order, dryer_selection_order, paddy_issued_for_production!drying_events_paddy_issued_for_production_id_fkey(process, paddy_batches(variety, process))",
+            "id, drying_session_id, paddy_silo_id, dryer_id, unload_silo_id, qty, status, created_at, unloaded_at, process, variety, process_done, issued_group_key, plant_batch_id, dried_plant_batch_id, cooked_plant_batch_id, silo_selection_order, dryer_selection_order, paddy_issued_for_production!drying_events_paddy_issued_for_production_id_fkey(id, issue_name, process, paddy_batches(id, batch_number, variety, process, paddy_intakes(lot_number)))",
           )
-          .in("status", ["issued", "unloaded"])
+          .in("status", ["issued", "unloaded", "issued_to_production"])
           .order("created_at", { ascending: false })
       ).data ?? [],
     refetchInterval: 3000,
@@ -231,7 +231,7 @@ export function IssueToDryerPanel() {
       (
         await supabase
           .from("plant_batches")
-          .select("id, drying_session_id, plant_batch_number")
+          .select("id, drying_session_id, plant_batch_number, process, variety")
           .order("plant_batch_number")
       ).data ?? [],
   });
@@ -252,7 +252,8 @@ export function IssueToDryerPanel() {
     const map = new Map<string, any>();
     events.forEach((event: any) => {
       const sessionId = String(event.drying_session_id || "");
-      if (!sessionId) return;
+      // Batches issued through a holding are listed from the holding itself, further down.
+      if (!sessionId || sessionId.startsWith("clean-issue-")) return;
       const batch = map.get(sessionId) ?? { sessionId, events: [], createdAt: event.created_at };
       batch.events.push(event);
       map.set(sessionId, batch);
@@ -285,8 +286,8 @@ export function IssueToDryerPanel() {
       const sourceBatch = initialBatches.find(
         (item: any) => String(item.id) === String(sources[0]?.source_batch_id),
       );
-      const process = processForSourceBatch(sourceBatch, sources[0]) || "—";
-      const variety = sourceBatch?.variety || "—";
+      const process = plantBatch?.process || processForSourceBatch(sourceBatch, sources[0]) || "—";
+      const variety = plantBatch?.variety || sourceBatch?.variety || "—";
       map.set(sessionId, {
         sessionId,
         createdAt: entry.entered_at,
@@ -347,15 +348,15 @@ export function IssueToDryerPanel() {
   const destinationTotal = selectedDryers.reduce((sum, item) => sum + item.quantity, 0);
   const quantitiesMatch = sourceTotal > 0 && Math.abs(sourceTotal - destinationTotal) < 0.0001;
   const selectedSiloInventory = selectedSilos.flatMap((selection) => {
-    const currentEntries = siloInventory(selection.id);
-    const currentEntry = currentEntries.reduce((latest: any, entry: any) => {
-      if (!latest) return entry;
-      return new Date(entry.loadedAt || 0).getTime() > new Date(latest.loadedAt || 0).getTime()
-        ? entry
-        : latest;
-    }, null);
-    if (currentEntry) {
-      return [{ ...currentEntry, siloId: selection.id, siloName: selection.name }];
+    const currentEntries = [...siloInventory(selection.id)].sort(
+      (a: any, b: any) => new Date(a.loadedAt || 0).getTime() - new Date(b.loadedAt || 0).getTime(),
+    );
+    if (currentEntries.length > 0) {
+      return currentEntries.map((entry: any) => ({
+        ...entry,
+        siloId: selection.id,
+        siloName: selection.name,
+      }));
     }
 
     const issue = issuedBatches.find(
@@ -378,6 +379,7 @@ export function IssueToDryerPanel() {
     if (!sourceItem) return [];
     return [{
       id: `${selection.id}-${sourceItem.id || sourceItem.batch_id}`,
+      siloId: selection.id,
       siloName: selection.name,
       sourceItem,
       batchId: sourceItem.paddy_batches?.id || sourceItem.batch_id || null,
@@ -434,22 +436,43 @@ export function IssueToDryerPanel() {
       if (!quantitiesMatch || !selectedSilos.length || !selectedDryers.length)
         throw new Error("Source and destination quantities must match");
       const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-      const sourceQuantityBySilo = new Map(
-        selectedSilos.map((item) => [item.id, Number(item.quantity || 0)]),
-      );
-      const sourceAllocations = selectedSiloInventory.flatMap((entry: any) => {
-        const available = sourceQuantityBySilo.get(entry.siloId) ?? 0;
-        const quantity = Math.min(available, Number(entry.remainingQty ?? entry.quantity ?? 0));
-        const sourceBatchId = entry.sourceBatchId || entry.batchId;
-        sourceQuantityBySilo.set(entry.siloId, available - quantity);
-        return sourceBatchId && quantity > 0
-          ? [{
-              source_silo_id: entry.siloId,
-              source_type: entry.sourceType || "paddy_batch",
-              source_batch_id: sourceBatchId,
+      // Take from each selected silo oldest batch first, so every batch keeps its own history.
+      const sourceAllocations = selectedSilos.flatMap((selection) => {
+        let remaining = Number(selection.quantity || 0);
+        const rows: any[] = [];
+        selectedSiloInventory
+          .filter((entry: any) => String(entry.siloId) === String(selection.id))
+          .forEach((entry: any) => {
+            if (remaining <= 0.0001) return;
+            const quantity = Number(
+              Math.min(remaining, Number(entry.remainingQty ?? entry.quantity ?? 0)).toFixed(3),
+            );
+            if (quantity <= 0) return;
+            const sourceType = entry.sourceType || "paddy_batch";
+            rows.push({
+              source_silo_id: selection.id,
+              source_type: sourceType,
+              source_batch_id: entry.sourceBatchId || entry.batchId || null,
+              source_issue_id: sourceType === "paddy_batch" ? (entry.sourceItem?.id ?? null) : null,
               quantity,
-            }]
-          : [];
+            });
+            remaining -= quantity;
+          });
+        if (remaining > 0.0001) {
+          // Stock in the silo beyond what the batch records cover still moves with the last batch.
+          if (rows.length > 0) {
+            rows[rows.length - 1].quantity = Number((rows[rows.length - 1].quantity + remaining).toFixed(3));
+          } else {
+            rows.push({
+              source_silo_id: selection.id,
+              source_type: "silo_allocation",
+              source_batch_id: null,
+              source_issue_id: null,
+              quantity: Number(remaining.toFixed(3)),
+            });
+          }
+        }
+        return rows;
       });
       if (sourceAllocations.length === 0) {
         throw new Error("Unable to identify the selected source batch");
@@ -482,6 +505,8 @@ export function IssueToDryerPanel() {
         queryClient.refetchQueries({ queryKey: ["issue-dryer-plant-batches"] }),
       ]);
       queryClient.invalidateQueries({ queryKey: ["storage-places"] });
+      queryClient.invalidateQueries({ queryKey: ["plant-batches"] });
+      queryClient.invalidateQueries({ queryKey: ["dryer-holding-entries-start"] });
     },
     onError: (error: any) => toast.error(error.message || "Failed to issue to Dryer"),
   });
@@ -512,6 +537,10 @@ export function IssueToDryerPanel() {
       queryClient.invalidateQueries({ queryKey: ["storage-places"] });
       queryClient.invalidateQueries({ queryKey: ["storage-dryers"] });
       queryClient.invalidateQueries({ queryKey: ["dryer-holding-entries-start"] });
+      queryClient.invalidateQueries({ queryKey: ["issue-dryer-silos"] });
+      queryClient.invalidateQueries({ queryKey: ["issue-dryer-dryers"] });
+      queryClient.invalidateQueries({ queryKey: ["drying-events"] });
+      queryClient.invalidateQueries({ queryKey: ["plant-batches"] });
     },
     onError: (error: any) => toast.error(error.message || "Failed to complete transfer"),
   });

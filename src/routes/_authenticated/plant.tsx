@@ -573,7 +573,7 @@ function PlantPage() {
 
   const { data: dryerRuns = [] } = useQuery({
     queryKey: ["dryer-runs"],
-    queryFn: async () => (await supabase.from("dryer_runs").select("id, dryer_id, plant_batch_id, started_at, ended_at, run_number, dried_plant_batch_id").order("started_at", { ascending: true })).data ?? [],
+    queryFn: async () => (await supabase.from("dryer_runs").select("id, dryer_id, plant_batch_id, started_at, ended_at, run_number, batch_number, dried_plant_batch_id, target_duration_seconds, actual_duration_seconds").order("started_at", { ascending: true })).data ?? [],
   });
 
   const { data: dryerProcessHistory = [] } = useQuery({
@@ -616,19 +616,45 @@ function PlantPage() {
   const { data: dryerHoldingEntries = [] } = useQuery({
     queryKey: ["dryer-holding-entries-start"],
     queryFn: async () =>
-      (await supabase.from("dryer_holding_entries").select("id, dryer_id, status")).data ?? [],
+      (await supabase.from("dryer_holding_entries").select("id, dryer_id, plant_batch_id, quantity, status, transferred_at")).data ?? [],
     // Holdings are created and completed on the Issue to Dryer screen, so keep this fresh for START DRYER.
     refetchInterval: 5000,
   });
 
   const { data: driedPlantBatches = [] } = useQuery({
     queryKey: ["dried-plant-batches"],
-    queryFn: async () => (await supabase.from("dried_plant_batches").select("id, dryer_id, dryer_run_id, batch_number, total_quantity, status, started_at, completed_at").order("batch_number")).data ?? [],
+    queryFn: async () => (await supabase.from("dried_plant_batches").select("id, dryer_id, dryer_run_id, batch_number, total_quantity, unloaded_quantity, remaining_quantity, process, variety, status, started_at, completed_at, transfer_pending_at").order("batch_number")).data ?? [],
   });
+
+  const driedBatchIdsForSummary = useMemo(
+    () => (driedPlantBatches as any[]).map((batch: any) => String(batch.id)).sort(),
+    [driedPlantBatches],
+  );
+  const { data: batchProcessSummary = [] } = useQuery({
+    queryKey: ["batch-process-summary", driedBatchIdsForSummary],
+    enabled: driedBatchIdsForSummary.length > 0,
+    queryFn: async () =>
+      (await supabase.rpc("batch_process_summary", { p_batch_ids: driedBatchIdsForSummary })).data ?? [],
+    refetchInterval: 15000,
+  });
+  const processSummaryByBatchId = useMemo(
+    () => new Map<string, any>((batchProcessSummary as any[]).map((row: any) => [String(row.batch_id), row])),
+    [batchProcessSummary],
+  );
+  // "Dry 01:00:00 • Boil 00:40:00 • Steam 00:15:00" for everything the batch has been through so far.
+  const formatBatchProcessTimes = (batchId: string | null | undefined) => {
+    const summary = batchId ? processSummaryByBatchId.get(String(batchId)) : null;
+    if (!summary) return "";
+    return [
+      `Dry ${formatDurationHHMMSS(Number(summary.dry_seconds || 0))}`,
+      `Boil ${formatDurationHHMMSS(Number(summary.boil_seconds || 0))}`,
+      `Steam ${formatDurationHHMMSS(Number(summary.steam_seconds || 0))}`,
+    ].join(" • ");
+  };
 
   const { data: driedBatchSources = [] } = useQuery({
     queryKey: ["dried-batch-sources"],
-    queryFn: async () => (await supabase.from("dried_plant_batch_sources").select("dried_plant_batch_id, plant_batch_id, source_quantity").order("dried_plant_batch_id")).data ?? [],
+    queryFn: async () => (await supabase.from("dried_plant_batch_sources").select("dried_plant_batch_id, plant_batch_id, source_quantity").not("dried_plant_batch_id", "is", null).order("dried_plant_batch_id")).data ?? [],
   });
 
   const { data: cookers } = useQuery({
@@ -643,7 +669,7 @@ function PlantPage() {
 
   const { data: plantBatches = [] } = useQuery({
     queryKey: ["plant-batches"],
-    queryFn: async () => (await supabase.from("plant_batches").select("id, drying_session_id, plant_batch_number").order("plant_batch_number", { ascending: true })).data ?? [],
+    queryFn: async () => (await supabase.from("plant_batches").select("id, drying_session_id, plant_batch_number, process, variety, issued_quantity").order("plant_batch_number", { ascending: true })).data ?? [],
   });
 
   // Query for active unload batches with their destinations
@@ -843,6 +869,14 @@ function PlantPage() {
   const resolveSessionProcessAndVariety = (sessionId?: string | null) => {
     if (!sessionId) return { process: null, variety: null };
 
+    // The plant batch itself records what went into it.
+    const sessionPlantBatch = (plantBatches as any[]).find(
+      (row: any) => String(row.drying_session_id ?? "").trim() === String(sessionId).trim(),
+    );
+    if (sessionPlantBatch?.process || sessionPlantBatch?.variety) {
+      return { process: sessionPlantBatch.process ?? null, variety: sessionPlantBatch.variety ?? null };
+    }
+
     const sessionEvents = (dryingEvents ?? []).filter((event: any) => String(event?.drying_session_id ?? "").trim() === String(sessionId).trim());
     const directIssue = sessionEvents.find((event: any) => event?.paddy_issued_for_production)?.paddy_issued_for_production;
     const directProcess = directIssue?.process ?? null;
@@ -877,6 +911,21 @@ function PlantPage() {
   const getCurrentSessionEventsForDryer = (dryerId: string) => {
     if (!dryerId) return [] as any[];
 
+    const currentPlantBatchIds = new Set<string>();
+    (dryerHoldingEntries as any[]).forEach((entry: any) => {
+      if (String(entry.dryer_id) === String(dryerId) && entry.status === "open" && entry.plant_batch_id) {
+        currentPlantBatchIds.add(String(entry.plant_batch_id));
+      }
+    });
+    (driedPlantBatches as any[]).forEach((batch: any) => {
+      if (String(batch.dryer_id) !== String(dryerId)) return;
+      const remaining = Number(batch.remaining_quantity ?? (Number(batch.total_quantity || 0) - Number(batch.unloaded_quantity || 0)));
+      if (remaining <= 0) return;
+      (driedBatchSourcesByBatchId.get(String(batch.id)) ?? []).forEach((source: any) => {
+        if (source.plant_batch_id) currentPlantBatchIds.add(String(source.plant_batch_id));
+      });
+    });
+
     const latestCurrentAssignmentBySession = new Map<string, any>();
 
     (dryingEvents ?? [])
@@ -887,6 +936,8 @@ function PlantPage() {
         const hasOutboundUnload = !!event?.unload_silo_id && String(event.unload_silo_id).trim() !== "";
 
         if (qty <= 0 || hasOutboundUnload) return;
+        // Batches that were dried and unloaded earlier are no longer in this dryer.
+        if (event?.plant_batch_id && !currentPlantBatchIds.has(String(event.plant_batch_id))) return;
 
         const current = latestCurrentAssignmentBySession.get(sessionId);
         const eventTime = new Date(event?.created_at || 0).getTime();
@@ -987,28 +1038,12 @@ function PlantPage() {
     },
   });
 
-  // Sync active unload batches from database to React state
+  // Active unload batches mirror the database, with the full details of the batch being unloaded.
   useEffect(() => {
-    if (!activeUnloadBatchesDb || activeUnloadBatchesDb.length === 0) {
-      return;
-    }
-
-    // Convert database active batches to display format
-    const displayActiveBatches: typeof activeUnloadBatches = activeUnloadBatchesDb.map((dbBatch: any) => {
-      const driedBatch = driedPlantBatches?.find((b: any) => String(b.id) === String(dbBatch.dried_plant_batch_id));
+    const displayActiveBatches: typeof activeUnloadBatches = (activeUnloadBatchesDb ?? []).map((dbBatch: any) => {
+      const details = getDriedBatchDetails(String(dbBatch.dried_plant_batch_id));
       const dryer = dryers?.find((d: any) => String(d.id) === String(dbBatch.dryer_id));
-      
-      // Get source details from dried batch
-      const batchSources = driedBatchSources?.filter((s: any) => String(s.dried_plant_batch_id) === String(dbBatch.dried_plant_batch_id)) || [];
-      const sourceDetails = batchSources.map((source: any) => {
-        const plantBatch = plantBatches?.find((p: any) => String(p.id) === String(source.plant_batch_id));
-        return {
-          plantBatchNumber: plantBatch?.plant_batch_number,
-          sourceQuantity: Number(source.source_quantity || 0),
-        };
-      });
 
-      // Get unload destinations from the database
       const unloadDestinations = (dbBatch.active_unload_destinations || []).map((dest: any) => {
         const silo = [...(paddySilos || []), ...(dryers || []), ...(godowns || []), ...(cookers || [])].find((s: any) => String(s.id) === String(dest.target_silo_id));
         const destType = silo?.type === "paddy_silo"
@@ -1030,12 +1065,17 @@ function PlantPage() {
       return {
         id: dbBatch.id,
         driedBatchId: dbBatch.dried_plant_batch_id,
-        driedBatchNumber: driedBatch?.batch_number || "—",
+        driedBatchNumber: details?.batch_number ?? "—",
         drierName: dryer?.name || "Unknown",
-        sourceDetails,
-        uniqueProcesses: [],
-        uniqueVarieties: [],
-        dryerRunHistory: [],
+        sourceDetails: (details?.sourceDetails ?? []).map((source: any) => ({
+          plantBatchNumber: source.plantBatchNumber != null ? `PB${source.plantBatchNumber}` : "—",
+          sourceQuantity: Number(source.sourceQuantity || 0),
+          process: source.process,
+          variety: source.variety,
+        })),
+        uniqueProcesses: details?.uniqueProcesses ?? [],
+        uniqueVarieties: details?.uniqueVarieties ?? [],
+        dryerRunHistory: details?.dryerRunHistory ?? [],
         totalQuantity: Number(dbBatch.unload_quantity || 0),
         selectedDryers: dryer ? [{ dryerId: dryer.id, dryerName: dryer.name, qty: Number(dbBatch.unload_quantity || 0) }] : [],
         unloadDestinations,
@@ -1044,14 +1084,11 @@ function PlantPage() {
       };
     });
 
-    // Update state with database batches
-    setActiveUnloadBatches((prev) => {
-      // Keep any in-memory batches that haven't been persisted yet
-      const persistedBatchIds = new Set(displayActiveBatches.map((b) => b.id));
-      const inMemoryBatches = prev.filter((b) => !persistedBatchIds.has(b.id));
-      return [...inMemoryBatches, ...displayActiveBatches];
-    });
-  }, [activeUnloadBatchesDb, driedPlantBatches, driedBatchSources, plantBatches, dryers, paddySilos, godowns, cookers]);
+    // Only replace the list when it really changed, so loading queries cannot cause a render loop.
+    setActiveUnloadBatches((prev) =>
+      JSON.stringify(prev) === JSON.stringify(displayActiveBatches) ? prev : displayActiveBatches,
+    );
+  }, [activeUnloadBatchesDb, driedPlantBatches, driedBatchSources, plantBatches, dryers, paddySilos, godowns, cookers, dryerRuns, dryingEvents]);
 
   useEffect(() => {
     if (!dryingEvents || dryingEvents.length === 0) return;
@@ -1531,6 +1568,12 @@ function PlantPage() {
                       </div>
                       <div className="mt-1 space-y-1 text-[11px]">
                         <div>{t("Total Quantity:")}{' '}{ton(driedBatchInfo.total_quantity || 0)}</div>
+                        <div>{t("Remaining:")}{' '}{ton(Number(driedBatchInfo.remaining_quantity ?? (Number(driedBatchInfo.total_quantity || 0) - Number(driedBatchInfo.unloaded_quantity || 0))))}</div>
+                        {formatBatchProcessTimes(driedBatchInfo.id) && (
+                          <div>
+                            <span className="text-muted-foreground">{t("Process Done")}:</span> {formatBatchProcessTimes(driedBatchInfo.id)}
+                          </div>
+                        )}
                         {driedBatchInfo.uniqueProcesses.length > 0 && (
                           <div>
                             <span className="text-muted-foreground">{t("Processes:")}</span> {driedBatchInfo.uniqueProcesses.map((p: string) => sentenceCaseProcess(normalizeProcess(p))).join(", ")}
@@ -2022,34 +2065,11 @@ function PlantPage() {
                     event.preventDefault();
                     event.stopPropagation();
                     try {
-                      const hasHolding = dryerHoldingEntries.some(
-                        (entry: any) =>
-                          String(entry.dryer_id) === String(dryer.id) &&
-                          ["open", "pending"].includes(entry.status),
-                      );
-                      const rpcName = isRunning
-                        ? "stop_dryer_run"
-                        : hasHolding
-                          ? "start_dryer_run"
-                          : "start_legacy_dryer_run";
-                      if (!isRunning) {
-                        const pendingEntries = dryerHoldingEntries.filter(
-                          (entry: any) =>
-                            String(entry.dryer_id) === String(dryer.id) && entry.status === "pending",
-                        );
-                        if (pendingEntries.length > 0) {
-                          const { error: holdingError } = await supabase
-                            .from("dryer_holding_entries")
-                            .update({ status: "open" })
-                            .in("id", pendingEntries.map((entry: any) => entry.id));
-                          if (holdingError) throw holdingError;
-                        }
-                      }
                       const { data, error } = await supabase.rpc(
-                        rpcName,
-                        !isRunning && rpcName === "start_dryer_run"
-                          ? { p_dryer_id: dryer.id, p_target_duration_seconds: null }
-                          : { p_dryer_id: dryer.id },
+                        isRunning ? "stop_dryer_run" : "start_dryer_run",
+                        isRunning
+                          ? { p_dryer_id: dryer.id }
+                          : { p_dryer_id: dryer.id, p_target_duration_seconds: null },
                       );
                       if (error) throw error;
                       qc.invalidateQueries({ queryKey: ["dryer-holding-entries-start"] });
@@ -2057,6 +2077,9 @@ function PlantPage() {
                       qc.invalidateQueries({ queryKey: ["dryer-runs"] });
                       qc.invalidateQueries({ queryKey: ["dried-plant-batches"] });
                       qc.invalidateQueries({ queryKey: ["dried-batch-sources"] });
+                      qc.invalidateQueries({ queryKey: ["storage-process-history-plant-dryers"] });
+                      qc.invalidateQueries({ queryKey: ["storage-places"] });
+                      qc.invalidateQueries({ queryKey: ["analysis-records"] });
                       const payload = Array.isArray(data) ? data[0] : data;
                       if (payload?.run_number) {
                         toast.success(t("{action} — Dry Run {run_number}", { action: isRunning ? "Dryer stopped" : "Dryer started", run_number: payload.run_number }));
@@ -2107,6 +2130,12 @@ function PlantPage() {
                       </div>
                       <div className="mt-1 space-y-1 text-[11px]">
                         <div>{t("Total Quantity:")}{' '}{ton(driedBatchInfo.total_quantity || 0)}</div>
+                        <div>{t("Remaining:")}{' '}{ton(Number(driedBatchInfo.remaining_quantity ?? (Number(driedBatchInfo.total_quantity || 0) - Number(driedBatchInfo.unloaded_quantity || 0))))}</div>
+                        {formatBatchProcessTimes(driedBatchInfo.id) && (
+                          <div>
+                            <span className="text-muted-foreground">{t("Process Done")}:</span> {formatBatchProcessTimes(driedBatchInfo.id)}
+                          </div>
+                        )}
                         {driedBatchInfo.uniqueProcesses.length > 0 && (
                           <div>
                             <span className="text-muted-foreground">{t("Processes:")}</span> {driedBatchInfo.uniqueProcesses.map((p: string) => sentenceCaseProcess(normalizeProcess(p))).join(", ")}
@@ -3097,6 +3126,9 @@ function PlantPage() {
       qc.invalidateQueries({ queryKey: ["active-unload-batches"] });
       qc.invalidateQueries({ queryKey: ["dried-plant-batches"] });
       qc.invalidateQueries({ queryKey: ["storage-places"] });
+      qc.invalidateQueries({ queryKey: ["storage-dryers"] });
+      qc.invalidateQueries({ queryKey: ["storage-paddy-silos"] });
+      qc.invalidateQueries({ queryKey: ["storage-godowns"] });
     },
     onError: (error: any) => {
       toast.error(error?.message || "Failed to start unload batch");
@@ -3118,10 +3150,35 @@ function PlantPage() {
       qc.invalidateQueries({ queryKey: ["dried-plant-batches"] });
       qc.invalidateQueries({ queryKey: ["storage-places"] });
       qc.invalidateQueries({ queryKey: ["storage-dryers"] });
+      qc.invalidateQueries({ queryKey: ["storage-paddy-silos"] });
+      qc.invalidateQueries({ queryKey: ["storage-godowns"] });
+      qc.invalidateQueries({ queryKey: ["godown-lot-inventory"] });
       qc.invalidateQueries({ queryKey: ["drying-events"] });
     },
     onError: (error: any) => {
       toast.error(error?.message || "Failed to complete unload batch");
+    },
+  });
+
+  // Mutation: Cancel an unload that was started but not yet transferred
+  const cancelUnloadBatch = useMutation({
+    mutationFn: async ({ activeUnloadBatchId }: any) => {
+      const { error } = await supabase.rpc("cancel_unload_batch", {
+        p_active_batch_id: activeUnloadBatchId,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success(t("Unload cancelled"));
+      qc.invalidateQueries({ queryKey: ["active-unload-batches"] });
+      qc.invalidateQueries({ queryKey: ["dried-plant-batches"] });
+      qc.invalidateQueries({ queryKey: ["storage-places"] });
+      qc.invalidateQueries({ queryKey: ["storage-dryers"] });
+      qc.invalidateQueries({ queryKey: ["storage-paddy-silos"] });
+      qc.invalidateQueries({ queryKey: ["storage-godowns"] });
+    },
+    onError: (error: any) => {
+      toast.error(error?.message || "Failed to cancel unload");
     },
   });
 
@@ -3457,8 +3514,13 @@ function PlantPage() {
 
   // Calculate totals for unload flow
   const unloadSourceTotal = useMemo(() => {
-    return Object.values(unloadDryerQuantities).reduce((sum, qty) => sum + Number(qty || 0), 0);
-  }, [unloadDryerQuantities]);
+    // A selected dryer unloads everything it holds unless a smaller quantity is typed.
+    return selectedUnloadDryerIds.reduce((sum, dryerId) => {
+      const typed = unloadDryerQuantities[dryerId];
+      const dryer = (dryers ?? []).find((d: any) => String(d.id) === String(dryerId));
+      return sum + Number(typed ?? dryer?.quantity ?? 0);
+    }, 0);
+  }, [unloadDryerQuantities, selectedUnloadDryerIds, dryers]);
 
   const unloadDestinationTotal = useMemo(() => {
     let total = 0;
@@ -3768,9 +3830,21 @@ function PlantPage() {
 
       existing.issuedQty += Number(item.issued_qty || 0);
       // prefer authoritative used_qty on the issued record, otherwise sum runs
-      const usedFromRuns = Array.isArray(item.production_runs) ? item.production_runs.reduce((s: number, r: any) => s + Number(r.paddy_used_qtl || 0), 0) : 0;
-      existing.usedQty += Number(item.used_qty || usedFromRuns || 0);
-      existing.remainingQty += Number(item.issued_qty || 0) - Number(item.used_qty || usedFromRuns || 0);
+      const directSiloLoads = (dryingEvents ?? []).filter(
+        (event: any) =>
+          event.status === "issued_to_production" &&
+          event.unload_silo_id &&
+          String(event.paddy_issued_for_production_id ?? "") === String(item.id),
+      );
+      const usedFromRuns =
+        (Array.isArray(item.production_runs) ? item.production_runs.reduce((s: number, r: any) => s + Number(r.paddy_used_qtl || 0), 0) : 0) +
+        directSiloLoads.reduce((s: number, event: any) => s + Number(event.qty || 0), 0);
+      const usedQty = Math.min(Number(item.issued_qty || 0), Math.max(Number(item.used_qty || 0), usedFromRuns));
+      existing.usedQty += usedQty;
+      existing.remainingQty += Math.max(0, Number(item.issued_qty || 0) - usedQty);
+      directSiloLoads.forEach((event: any) => {
+        existing.silos.add(paddySiloById.get(String(event.unload_silo_id)) || "Paddy Silo");
+      });
       if (!existing.issuedAt || new Date(item.issued_at || 0) > new Date(existing.issuedAt || 0)) {
         existing.issuedAt = item.issued_at;
       }
@@ -3789,7 +3863,117 @@ function PlantPage() {
       map.set(key, existing);
     });
     return Array.from(map.values());
-  }, [issued]);
+  }, [issued, dryingEvents, paddySiloById]);
+
+  const activeUnloadBatchesCard = activeUnloadBatches.length > 0 ? (
+              <Card className="p-4 mt-6 border-orange-200 bg-orange-50">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-lg font-semibold">{t("Active Unload Batches")}</Label>
+                    <Badge variant="secondary">{activeUnloadBatches.length} {' '}{t("pending")}</Badge>
+                  </div>
+
+                  <div className="space-y-4">
+                    {activeUnloadBatches.map((activeBatch) => (
+                      <Card key={activeBatch.id} className="p-4 bg-white border-border space-y-4">
+                        {/* Header */}
+                        <div className="flex items-start justify-between pb-3 border-b border-border">
+                          <div>
+                            <div className="text-lg font-semibold">{t("DRIED PLANT BATCH")}{' '}{activeBatch.driedBatchNumber}</div>
+                            <div className="text-sm text-muted-foreground mt-1">
+                              {t("Status:")}{' '}<span className="font-medium text-orange-600">{t("TRANSFER PENDING")}</span>
+                            </div>
+                            <div className="text-sm text-muted-foreground">{t("Dryer:")}{' '}{activeBatch.drierName}</div>
+                            {activeBatch.uniqueProcesses.length > 0 && (
+                              <div className="text-sm text-muted-foreground">{t("Process:")}{' '}{activeBatch.uniqueProcesses.map((p: string) => sentenceCaseProcess(normalizeProcess(p))).join(", ")}</div>
+                            )}
+                            {activeBatch.uniqueVarieties.length > 0 && (
+                              <div className="text-sm text-muted-foreground">{t("Variety:")}{' '}{activeBatch.uniqueVarieties.join(", ")}</div>
+                            )}
+                            {formatBatchProcessTimes(activeBatch.driedBatchId) && (
+                              <div className="text-sm text-muted-foreground">{t("Process Done")}: {formatBatchProcessTimes(activeBatch.driedBatchId)}</div>
+                            )}
+                          </div>
+                          <Badge variant="outline">{ton(activeBatch.totalQuantity)}</Badge>
+                        </div>
+
+                        {/* Source Plant Batches */}
+                        {activeBatch.sourceDetails && activeBatch.sourceDetails.length > 0 && (
+                          <div className="space-y-2">
+                            <div className="text-sm font-medium">{t("Source Plant Batches")}</div>
+                            {activeBatch.sourceDetails.map((source: any, idx: number) => (
+                              <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
+                                <div className="font-semibold">{source.plantBatchNumber}</div>
+                                <div className="text-muted-foreground">{t("Qty:")}{' '}{qtl(source.sourceQuantity)}</div>
+                                {source.process && <div className="text-muted-foreground">{t("Process:")}{' '}{sentenceCaseProcess(normalizeProcess(source.process))}</div>}
+                                {source.variety && <div className="text-muted-foreground">{t("Variety:")}{' '}{source.variety}</div>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Drying History */}
+                        {activeBatch.dryerRunHistory && activeBatch.dryerRunHistory.length > 0 && (
+                          <div className="space-y-2">
+                            <div className="text-sm font-medium">{t("Drying History")}</div>
+                            {activeBatch.dryerRunHistory.map((run: any, idx: number) => (
+                              <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
+                                <div className="font-semibold">{t("Cycle")}{' '}{idx + 1}</div>
+                                {run.started_at && <div className="text-muted-foreground">{t("Started:")}{' '}{fmtDateTime(new Date(run.started_at))}</div>}
+                                {run.ended_at && <div className="text-muted-foreground">{t("Ended:")}{' '}{fmtDateTime(new Date(run.ended_at))}</div>}
+                                <div className="text-muted-foreground">{t("Duration:")}{' '}{formatSeconds(run.durationSeconds)}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Unload Destinations */}
+                        <div className="space-y-2">
+                          <div className="text-sm font-medium">{t("Unload Destinations")}</div>
+                          {activeBatch.unloadDestinations.map((dest, idx) => (
+                            <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold">{idx + 1}. {dest.destName}</span>
+                                <span className="text-muted-foreground font-medium">{ton(dest.qty)}</span>
+                              </div>
+                              <div className="text-muted-foreground">{t("Type:")}{' '}{dest.destType}</div>
+                              {dest.lotNumber && <div className="text-muted-foreground">{t("Lot:")}{' '}{dest.lotNumber}</div>}
+                            </div>
+                          ))}
+                          <div className="pt-2 border-t border-border mt-3">
+                            <div className="flex justify-between items-center font-semibold">
+                              <span>{t("Total to Transfer:")}</span>
+                              <span>{ton(activeBatch.unloadDestinations.reduce((sum, d) => sum + d.qty, 0))}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* TRANSFER COMPLETE Button */}
+                        <div className="pt-3 flex gap-2">
+                          <Button
+                            className="flex-1 h-10"
+                            variant="destructive"
+                            disabled={cancelUnloadBatch.isPending || completeUnloadBatch.isPending}
+                            onClick={() => cancelUnloadBatch.mutate({ activeUnloadBatchId: activeBatch.id })}
+                          >
+                            {cancelUnloadBatch.isPending ? "Cancelling…" : t("Cancel")}</Button>
+                          <Button
+                            className="flex-1 h-10 bg-green-600 hover:bg-green-700"
+                            disabled={completeUnloadBatch.isPending}
+                            onClick={() => {
+                              // Complete the unload batch (finalize transfer from database)
+                              completeUnloadBatch.mutate({ activeUnloadBatchId: activeBatch.id });
+                            }}
+                          >
+                            {completeUnloadBatch.isPending ? "Completing Transfer…" : "TRANSFER COMPLETE"}
+                          </Button>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                </div>
+              </Card>
+  ) : null;
 
   return (
     <div className="max-w-6xl mx-auto">
@@ -3869,116 +4053,7 @@ function PlantPage() {
                 {t("No dryers are currently holding dried rice ready for unloading.")}</Card>
             )}
 
-            {/* ACTIVE UNLOAD BATCHES SECTION - Show TRANSFER COMPLETE options here */}
-            {activeUnloadBatches.length > 0 && (
-              <Card className="p-4 mt-6 border-orange-200 bg-orange-50">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-lg font-semibold">{t("Active Unload Batches")}</Label>
-                    <Badge variant="secondary">{activeUnloadBatches.length} {' '}{t("pending")}</Badge>
-                  </div>
-
-                  <div className="space-y-4">
-                    {activeUnloadBatches.map((activeBatch) => (
-                      <Card key={activeBatch.id} className="p-4 bg-white border-border space-y-4">
-                        {/* Header */}
-                        <div className="flex items-start justify-between pb-3 border-b border-border">
-                          <div>
-                            <div className="text-lg font-semibold">{t("DRIED PLANT BATCH")}{' '}{activeBatch.driedBatchNumber}</div>
-                            <div className="text-sm text-muted-foreground mt-1">
-                              {t("Status:")}{' '}<span className="font-medium text-orange-600">{t("TRANSFER PENDING")}</span>
-                            </div>
-                            <div className="text-sm text-muted-foreground">{t("Dryer:")}{' '}{activeBatch.drierName}</div>
-                          </div>
-                          <Badge variant="outline">{ton(activeBatch.totalQuantity)}</Badge>
-                        </div>
-
-                        {/* Source Plant Batches */}
-                        {activeBatch.sourceDetails && activeBatch.sourceDetails.length > 0 && (
-                          <div className="space-y-2">
-                            <div className="text-sm font-medium">{t("Source Plant Batches")}</div>
-                            {activeBatch.sourceDetails.map((source: any, idx: number) => (
-                              <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
-                                <div className="font-semibold">{source.plantBatchNumber}</div>
-                                <div className="text-muted-foreground">{t("Qty:")}{' '}{qtl(source.sourceQuantity)}</div>
-                                {source.process && <div className="text-muted-foreground">{t("Process:")}{' '}{sentenceCaseProcess(normalizeProcess(source.process))}</div>}
-                                {source.variety && <div className="text-muted-foreground">{t("Variety:")}{' '}{source.variety}</div>}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Drying History */}
-                        {activeBatch.dryerRunHistory && activeBatch.dryerRunHistory.length > 0 && (
-                          <div className="space-y-2">
-                            <div className="text-sm font-medium">{t("Drying History")}</div>
-                            {activeBatch.dryerRunHistory.map((run: any, idx: number) => (
-                              <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
-                                <div className="font-semibold">{t("Cycle")}{' '}{idx + 1}</div>
-                                {run.started_at && <div className="text-muted-foreground">{t("Started:")}{' '}{fmtDateTime(new Date(run.started_at))}</div>}
-                                {run.ended_at && <div className="text-muted-foreground">{t("Ended:")}{' '}{fmtDateTime(new Date(run.ended_at))}</div>}
-                                <div className="text-muted-foreground">{t("Duration:")}{' '}{formatSeconds(run.durationSeconds)}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Unload Destinations */}
-                        <div className="space-y-2">
-                          <div className="text-sm font-medium">{t("Unload Destinations")}</div>
-                          {activeBatch.unloadDestinations.map((dest, idx) => (
-                            <div key={idx} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
-                              <div className="flex items-center justify-between">
-                                <span className="font-semibold">{idx + 1}. {dest.destName}</span>
-                                <span className="text-muted-foreground font-medium">{ton(dest.qty)}</span>
-                              </div>
-                              <div className="text-muted-foreground">{t("Type:")}{' '}{dest.destType}</div>
-                              {dest.lotNumber && <div className="text-muted-foreground">{t("Lot:")}{' '}{dest.lotNumber}</div>}
-                            </div>
-                          ))}
-                          <div className="pt-2 border-t border-border mt-3">
-                            <div className="flex justify-between items-center font-semibold">
-                              <span>{t("Total to Transfer:")}</span>
-                              <span>{ton(activeBatch.unloadDestinations.reduce((sum, d) => sum + d.qty, 0))}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* TRANSFER COMPLETE Button */}
-                        <div className="pt-3 flex gap-2">
-                          <Button
-                            className="flex-1 h-10"
-                            variant="destructive"
-                            onClick={() => {
-                              setActiveUnloadBatches((prev) => prev.filter((b) => b.id !== activeBatch.id));
-                            }}
-                          >
-                            {t("Cancel")}</Button>
-                          <Button
-                            className="flex-1 h-10 bg-green-600 hover:bg-green-700"
-                            disabled={completeUnloadBatch.isPending}
-                            onClick={() => {
-                              // Complete the unload batch (finalize transfer from database)
-                              completeUnloadBatch.mutate(
-                                { activeUnloadBatchId: activeBatch.id },
-                                {
-                                  onSuccess: () => {
-                                    // Remove from active batches on success
-                                    setActiveUnloadBatches((prev) => prev.filter((b) => b.id !== activeBatch.id));
-                                  },
-                                },
-                              );
-                            }}
-                          >
-                            {completeUnloadBatch.isPending ? "Completing Transfer…" : "TRANSFER COMPLETE"}
-                          </Button>
-                        </div>
-                      </Card>
-                    ))}
-                  </div>
-                </div>
-              </Card>
-            )}
+            {activeUnloadBatchesCard}
 
             <DryAnalysisDialog
               open={dryAnalysisModalOpen}
@@ -5001,6 +5076,7 @@ function PlantPage() {
         </TabsContent>
 
         <TabsContent value="unload">
+          {activeUnloadBatchesCard ? <div className="mb-4">{activeUnloadBatchesCard}</div> : null}
           <Card className="p-4">
             <div className="space-y-3">
               <div>
@@ -5106,6 +5182,9 @@ function PlantPage() {
                           )}
                           {batch.uniqueVarieties && batch.uniqueVarieties.length > 0 && (
                             <div>{t("Variety:")}{' '}{batch.uniqueVarieties.join(", ")}</div>
+                          )}
+                          {formatBatchProcessTimes(batchId) && (
+                            <div>{t("Process Done")}: {formatBatchProcessTimes(batchId)}</div>
                           )}
                         </div>
 
@@ -5511,8 +5590,9 @@ function PlantPage() {
                         const batchesToStart: any[] = [];
 
                         selectedUnloadDryerIds.forEach((dryerId) => {
-                          const batch = driedPlantBatches.find((b: any) => String(b.dryer_id) === String(dryerId));
-                          if (!batch) return;
+                          const currentBatch = uniqueDriedBatches.find((b: any) => String(b.dryerId) === String(dryerId));
+                          if (!currentBatch) return;
+                          const batch = { id: currentBatch.driedBatchId };
 
                           const batchId = batch.id;
                           const selectedDestinationIds = unloadTargets[batchId] || [];
@@ -5521,20 +5601,30 @@ function PlantPage() {
                           if (selectedDestinationIds.length === 0 && godownDestinations.length === 0) return;
 
                           // Build allocations for regular destinations
-                          const regularAllocations = selectedDestinationIds.map((targetId: string) => ({
-                            targetSilo: targetId,
-                            qty: Number(unloadTargetQuantities[batchId]?.[targetId] ?? 0),
-                            lotNumber: null,
-                          }));
+                          const godownTargetId = selectedDestinationIds.find(
+                            (targetId: string) =>
+                              allUnloadDestinations.find((dest: any) => String(dest.id) === String(targetId))?.type === "godown_silos",
+                          ) ?? null;
+                          const regularAllocations = selectedDestinationIds
+                            .filter((targetId: string) => targetId !== godownTargetId)
+                            .map((targetId: string) => ({
+                              targetSilo: targetId,
+                              qty: Number(unloadTargetQuantities[batchId]?.[targetId] ?? 0),
+                              lotNumber: null,
+                            }));
 
-                          // Build allocations for Godown (lot-based) destinations
-                          const godownAllocations = godownDestinations.map((godownDest: any) => ({
-                            targetSilo: null, // NULL for Godown destinations
-                            qty: Number(godownDest.qty || 0),
-                            lotNumber: godownDest.lotNumber,
-                          }));
+                          // Godown lots go into the selected godown, one entry per lot
+                          const godownAllocations = godownTargetId
+                            ? godownDestinations.map((godownDest: any) => ({
+                                targetSilo: godownTargetId,
+                                qty: Number(godownDest.qty || 0),
+                                lotNumber: godownDest.lotNumber,
+                              }))
+                            : [];
 
-                          const allocations = [...regularAllocations, ...godownAllocations];
+                          const allocations = [...regularAllocations, ...godownAllocations].filter(
+                            (item) => item.targetSilo && item.qty > 0,
+                          );
 
                           if (!allocations.some((item) => item.qty > 0)) return;
 

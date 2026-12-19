@@ -102,6 +102,8 @@ export type InventoryEntry = {
   sourceType?: "plant_batch" | "dried_plant_batch" | "cooked_plant_batch" | "paddy_batch";
   sourceBatchId?: string | null;
   sequenceNo?: number;
+  /** What has been done to the batch so far, e.g. "Dry-01:00:00 • Boil-00:40:00 • Steam-00:15:00". */
+  processDone?: string;
   analysisRecords?: Array<Record<string, any>>;
 };
 
@@ -229,6 +231,16 @@ function toNumber(value: any) {
   return Math.max(0, Number(value || 0));
 }
 
+/** Name of the batch a silo load belongs to: the stored batch name wins over derived ones. */
+function loadEventBatchName(event: any, fallback?: string | null) {
+  const stored = String(event?.issued_group_key || "").trim();
+  if (stored) return stored;
+  if (event?.dried_plant_batches?.batch_number) {
+    return `Drying Batch ${event.dried_plant_batches.batch_number}`;
+  }
+  return fallback || "Drying batch";
+}
+
 function buildPaddyTimeline(siloId: string, issued: any[] = [], dryingEvents: any[] = []) {
   const assignmentEvents: Array<{
     type: "assign";
@@ -276,9 +288,8 @@ function buildPaddyTimeline(siloId: string, issued: any[] = [], dryingEvents: an
         qty,
         item: issueRecord
           ? {
-              issue_name: event.dried_plant_batches?.batch_number
-                ? `Drying Batch ${event.dried_plant_batches.batch_number}`
-                : issueRecord.issue_name,
+              issue_name: loadEventBatchName(event, issueRecord.issue_name),
+              process_done: event.process_done || null,
               process: event.process || issueMeta.process,
               source_process: event.process || issueMeta.process,
               paddy_batches: issueMeta.batch,
@@ -298,12 +309,13 @@ function buildPaddyTimeline(siloId: string, issued: any[] = [], dryingEvents: an
                 issueMeta.batch?.id ||
                 null,
               plant_batch_id: event.plant_batch_id || null,
+              dried_plant_batch_id: event.dried_plant_batch_id || null,
+              cooked_plant_batch_id: event.cooked_plant_batch_id || null,
               drying_session_id: event.drying_session_id || null,
             }
           : {
-              issue_name: event.dried_plant_batches?.batch_number
-                ? `Drying Batch ${event.dried_plant_batches.batch_number}`
-                : event.issued_group_key || "Drying batch",
+              issue_name: loadEventBatchName(event),
+              process_done: event.process_done || null,
               process: event.process || issueMeta.process,
               source_process: event.process || issueMeta.process,
               paddy_batches: issueMeta.batch,
@@ -323,21 +335,21 @@ function buildPaddyTimeline(siloId: string, issued: any[] = [], dryingEvents: an
                 issueMeta.batch?.id ||
                 null,
               plant_batch_id: event.plant_batch_id || null,
+              dried_plant_batch_id: event.dried_plant_batch_id || null,
+              cooked_plant_batch_id: event.cooked_plant_batch_id || null,
               drying_session_id: event.drying_session_id || null,
             },
         createdAt: new Date(event.unloaded_at || event.created_at || 0).getTime(),
-        label: normalizeIssueName(
-          event.dried_plant_batches?.batch_number
-            ? `Drying Batch ${event.dried_plant_batches.batch_number}`
-            : event.issued_group_key || issueRecord?.issue_name || "Drying batch",
-        ),
+        label: normalizeIssueName(loadEventBatchName(event, issueRecord?.issue_name)),
         movementHistory: [
           {
             id: `${siloId}-${event.id}-unload`,
             label:
               event.status === "issued_to_production"
                 ? "Received from production"
-                : "Received from dryer",
+                : event.cooked_plant_batch_id
+                  ? "Received from cooker"
+                  : "Received from dryer",
             qty,
             createdAt: event.unloaded_at || event.created_at || null,
           },
@@ -430,6 +442,7 @@ export function buildPaddyEntries(
         sourceItem: entry.item,
         batchId: issueMeta.batch?.id || null,
         sourceType: entry.item?.source_type || "paddy_batch",
+        processDone: entry.item?.process_done || undefined,
         sourceBatchId:
           entry.item?.source_batch_id || entry.item?.batch_id || issueMeta.batch?.id || null,
         movementHistory: entry.movementHistory ?? [
@@ -508,6 +521,7 @@ export function buildPaddyHistoryEntries(
           sourceItem: current.item,
           batchId: currentMeta.batch?.id || null,
           sourceType: current.item?.source_type || "paddy_batch",
+          processDone: current.item?.process_done || undefined,
           sourceBatchId: current.item?.source_batch_id || currentMeta.batch?.id || null,
           movementHistory: [...current.movementHistory, drainEntry],
         });
@@ -536,6 +550,7 @@ export function buildPaddyHistoryEntries(
       sourceItem: current.item,
       batchId: currentMeta.batch?.id || null,
       sourceType: current.item?.source_type || "paddy_batch",
+          processDone: current.item?.process_done || undefined,
       sourceBatchId: current.item?.source_batch_id || currentMeta.batch?.id || null,
       movementHistory: current.movementHistory,
     });
@@ -545,45 +560,11 @@ export function buildPaddyHistoryEntries(
 }
 
 export function buildMillPaddyEntries(siloId: string, dryingEvents: any[] = []): InventoryEntry[] {
-  return (dryingEvents ?? [])
-    .filter(
-      (event: any) =>
-        event.status === "unloaded" && String(event.unload_silo_id) === String(siloId),
-    )
-    .sort(
-      (a: any, b: any) =>
-        new Date(a.unloaded_at || a.created_at || 0).getTime() -
-        new Date(b.unloaded_at || b.created_at || 0).getTime(),
-    )
-    .map((event: any, index: number) => {
-      const issue = resolveIssueFromEvent(event);
-      const batch = resolveBatchFromEvent(event);
-      const process = event.process || issue?.process || "";
-      return {
-        id: `${siloId}-${index}`,
-        lotNumber: formatLotNumber(issue),
-        variety: event.variety || batch?.variety || "",
-        quantity: toNumber(event.qty),
-        processStage: sentenceCaseProcess(normalizeProcess(process)),
-        sourceLabel: normalizeIssueName(
-          event.issued_group_key || issue?.issue_name || "Drying batch",
-        ),
-        loadedAt: issue?.created_at || event.created_at || null,
-        unloadedAt: event.unloaded_at || event.created_at || null,
-        ...buildBatchTimestampFields(
-          issue?.created_at || event.created_at || null,
-          event.unloaded_at || event.created_at || null,
-        ),
-        movementHistory: [
-          {
-            id: `${siloId}-${index}-0`,
-            label: "Unloaded from dryer",
-            qty: toNumber(event.qty),
-            createdAt: event.unloaded_at || event.created_at || null,
-          },
-        ],
-      };
-    });
+  // Loads and drains are netted off first-in-first-out, the same way as for paddy silos.
+  return buildPaddyEntries(siloId, [], dryingEvents).map((entry) => ({
+    ...entry,
+    processStage: sentenceCaseProcess(entry.processStage),
+  }));
 }
 
 export function buildMillPaddyHistoryEntries(
@@ -610,9 +591,8 @@ export function buildMillPaddyHistoryEntries(
         variety: event.variety || batch?.variety || "",
         quantity: toNumber(event.qty),
         processStage: sentenceCaseProcess(normalizeProcess(process)),
-        sourceLabel: event.dried_plant_batches?.batch_number
-          ? `Drying Batch ${event.dried_plant_batches.batch_number}`
-          : event.issued_group_key || issue?.issue_name || "Drying batch",
+        sourceLabel: loadEventBatchName(event, issue?.issue_name),
+        processDone: event.process_done || undefined,
         loadedAt: issue?.created_at || event.created_at || null,
         unloadedAt: event.unloaded_at || event.created_at || null,
         ...buildBatchTimestampFields(

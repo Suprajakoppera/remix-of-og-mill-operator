@@ -616,6 +616,7 @@ export type Database = {
           plant_batch_id: string
           quantity: number
           status: string
+          transferred_at: string | null
         }
         ComputedFields: never
         Insert: {
@@ -627,6 +628,7 @@ export type Database = {
           plant_batch_id: string
           quantity: number
           status?: string
+          transferred_at?: string | null
         }
         Update: {
           closed_at?: string | null
@@ -637,6 +639,7 @@ export type Database = {
           plant_batch_id?: string
           quantity?: number
           status?: string
+          transferred_at?: string | null
         }
         Relationships: [
           {
@@ -1231,6 +1234,7 @@ export type Database = {
           dryer_run_id: string | null
           id: string
           lifecycle_version: string | null
+          process: string | null
           remaining_quantity: number | null
           source_load_id: string | null
           started_at: string
@@ -1240,6 +1244,7 @@ export type Database = {
           transfer_pending_at: string | null
           unloaded_quantity: number | null
           updated_at: string
+          variety: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1250,6 +1255,7 @@ export type Database = {
           dryer_run_id?: string | null
           id?: string
           lifecycle_version?: string | null
+          process?: string | null
           remaining_quantity?: number | null
           source_load_id?: string | null
           started_at?: string
@@ -1259,6 +1265,7 @@ export type Database = {
           transfer_pending_at?: string | null
           unloaded_quantity?: number | null
           updated_at?: string
+          variety?: string | null
         }
         Update: {
           batch_number?: number
@@ -1268,6 +1275,7 @@ export type Database = {
           dryer_run_id?: string | null
           id?: string
           lifecycle_version?: string | null
+          process?: string | null
           remaining_quantity?: number | null
           source_load_id?: string | null
           started_at?: string
@@ -1277,6 +1285,7 @@ export type Database = {
           transfer_pending_at?: string | null
           unloaded_quantity?: number | null
           updated_at?: string
+          variety?: string | null
         }
         Relationships: [
           {
@@ -1465,6 +1474,7 @@ export type Database = {
       }
       drying_events: {
         Row: {
+          cooked_plant_batch_id: string | null
           created_at: string
           dried_plant_batch_id: string | null
           dryer_id: string | null
@@ -1476,6 +1486,7 @@ export type Database = {
           paddy_silo_id: string | null
           plant_batch_id: string | null
           process: string | null
+          process_done: string | null
           qty: number
           silo_selection_order: number | null
           status: string
@@ -1485,6 +1496,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          cooked_plant_batch_id?: string | null
           created_at?: string
           dried_plant_batch_id?: string | null
           dryer_id?: string | null
@@ -1496,6 +1508,7 @@ export type Database = {
           paddy_silo_id?: string | null
           plant_batch_id?: string | null
           process?: string | null
+          process_done?: string | null
           qty?: number
           silo_selection_order?: number | null
           status?: string
@@ -1504,6 +1517,7 @@ export type Database = {
           variety?: string | null
         }
         Update: {
+          cooked_plant_batch_id?: string | null
           created_at?: string
           dried_plant_batch_id?: string | null
           dryer_id?: string | null
@@ -1515,6 +1529,7 @@ export type Database = {
           paddy_silo_id?: string | null
           plant_batch_id?: string | null
           process?: string | null
+          process_done?: string | null
           qty?: number
           silo_selection_order?: number | null
           status?: string
@@ -1523,6 +1538,13 @@ export type Database = {
           variety?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "drying_events_cooked_plant_batch_id_fkey"
+            columns: ["cooked_plant_batch_id"]
+            isOneToOne: false
+            referencedRelation: "cooked_plant_batches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "drying_events_dried_plant_batch_id_fkey"
             columns: ["dried_plant_batch_id"]
@@ -2832,9 +2854,11 @@ export type Database = {
           originating_issue_id: string | null
           paddy_batch_id: string | null
           plant_batch_number: number
+          process: string | null
           source_batch_id: string | null
           source_batch_type: string | null
           updated_at: string
+          variety: string | null
         }
         ComputedFields: never
         Insert: {
@@ -2847,9 +2871,11 @@ export type Database = {
           originating_issue_id?: string | null
           paddy_batch_id?: string | null
           plant_batch_number: number
+          process?: string | null
           source_batch_id?: string | null
           source_batch_type?: string | null
           updated_at?: string
+          variety?: string | null
         }
         Update: {
           allocation_identity_key?: string | null
@@ -2861,9 +2887,11 @@ export type Database = {
           originating_issue_id?: string | null
           paddy_batch_id?: string | null
           plant_batch_number?: number
+          process?: string | null
           source_batch_id?: string | null
           source_batch_type?: string | null
           updated_at?: string
+          variety?: string | null
         }
         Relationships: [
           {
@@ -4284,6 +4312,23 @@ export type Database = {
         Args: { p_storage_place_ids: string[] }
         Returns: boolean
       }
+      batch_process_seconds: {
+        Args: { p_batch_id: string; p_depth?: number }
+        Returns: {
+          boil_seconds: number
+          dry_seconds: number
+          steam_seconds: number
+        }[]
+      }
+      batch_process_summary: {
+        Args: { p_batch_ids: string[] }
+        Returns: {
+          batch_id: string
+          boil_seconds: number
+          dry_seconds: number
+          steam_seconds: number
+        }[]
+      }
       calculate_combined_cooker_analysis: {
         Args: { p_cooker_operation_id: string; p_stage?: string }
         Returns: {
@@ -4311,6 +4356,10 @@ export type Database = {
       cancel_pending_issue_to_dryer: {
         Args: { p_drying_session_id: string }
         Returns: Json
+      }
+      cancel_unload_batch: {
+        Args: { p_active_batch_id: string }
+        Returns: boolean
       }
       complete_clean_cooker_transfer: {
         Args: { p_holding_entry_id: string }
@@ -4448,6 +4497,10 @@ export type Database = {
       }
       export_master_reset_backup: {
         Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      format_process_done: {
+        Args: { p_batch_id: string; p_done?: string }
         Returns: string
       }
       generate_polish_batch_number: {
@@ -4652,6 +4705,13 @@ export type Database = {
       resolve_process_lineage_key: {
         Args: { p_batch_id: string }
         Returns: string
+      }
+      resolve_source_batch_metadata: {
+        Args: { p_batch_id: string; p_issue_id?: string }
+        Returns: {
+          process: string
+          variety: string
+        }[]
       }
       start_cooking:
         | { Args: { p_cooker_operation_id: string }; Returns: boolean }

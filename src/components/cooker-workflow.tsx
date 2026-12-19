@@ -321,8 +321,12 @@ function CookerCard({
   const [targetHours, setTargetHours] = useState("0");
   const [targetMinutes, setTargetMinutes] = useState("30");
   const [targetSeconds, setTargetSeconds] = useState("0");
+  // Only paddy whose transfer into the cooker is complete can be cooked.
   const currentHoldingEntries = holdingEntries.filter(
-    (entry: any) => String(entry.cooker_id) === String(cooker.id) && entry.status === "open",
+    (entry: any) =>
+      String(entry.cooker_id) === String(cooker.id) &&
+      entry.status === "open" &&
+      Boolean(entry.transferred_at),
   );
   const currentOperations = operations
     .filter(
@@ -562,8 +566,12 @@ function CookerCard({
       : currentHoldingEntries.map((entry: any) => ({
           id: String(entry.plant_batch_id),
           quantity: Number(entry.quantity ?? 0),
-          variety: "—",
-          processStage: entry.process || "—",
+          variety:
+            plantBatches.find((batch: any) => String(batch.id) === String(entry.plant_batch_id))
+              ?.variety || "—",
+          processStage:
+            plantBatches.find((batch: any) => String(batch.id) === String(entry.plant_batch_id))
+              ?.process || "—",
           sourceLabel: `Plant Batch ${
             plantBatches.find((batch: any) => String(batch.id) === String(entry.plant_batch_id))
               ?.plant_batch_number ?? "—"
@@ -1352,7 +1360,7 @@ export function CookerWorkflow({
       (
         await supabase
           .from("plant_batches")
-          .select("id, paddy_batch_id, plant_batch_number")
+          .select("id, paddy_batch_id, plant_batch_number, process, variety")
           .order("plant_batch_number", { ascending: true })
       ).data ?? [],
   });
@@ -1362,7 +1370,7 @@ export function CookerWorkflow({
       (
         await supabase
           .from("cooker_holding_entries")
-          .select("id, cooker_id, plant_batch_id, quantity, status, entered_at")
+          .select("id, cooker_id, plant_batch_id, quantity, status, entered_at, transferred_at")
           .eq("status", "open")
           .order("entered_at", { ascending: true })
       ).data ?? [],
@@ -1391,7 +1399,7 @@ export function CookerWorkflow({
     pendingAnalysisByPlantBatchId.set(plantBatchId, records);
   });
   const activeCookerHoldingEntries = cookerHoldingEntries.filter(
-    (entry: any) => entry.status === "open",
+    (entry: any) => entry.status === "open" && !entry.transferred_at,
   );
   const { data: cookerHoldingSources = [] } = useQuery({
     queryKey: ["cooker-holding-sources"],
@@ -1422,12 +1430,12 @@ export function CookerWorkflow({
         await supabase
           .from("drying_events")
           .select(
-            "id, dryer_id, unload_silo_id, qty, status, created_at, unloaded_at, process, variety, paddy_issued_for_production_id, paddy_issued_for_production!drying_events_paddy_issued_for_production_id_fkey(id, issue_name, batch_id, process, paddy_batches(id, batch_number, variety, owner_name, owner_type, paddy_intakes(lot_number)))",
+            "id, dryer_id, paddy_silo_id, unload_silo_id, qty, status, created_at, unloaded_at, process, variety, process_done, issued_group_key, plant_batch_id, dried_plant_batch_id, cooked_plant_batch_id, paddy_issued_for_production_id, paddy_issued_for_production!drying_events_paddy_issued_for_production_id_fkey(id, issue_name, batch_id, process, paddy_batches(id, batch_number, variety, owner_name, owner_type, paddy_intakes(lot_number)))",
           )
           .in("status", ["unloaded", "issued_to_production"])
-          .not("unload_silo_id", "is", null)
           .order("created_at", { ascending: false })
       ).data ?? [],
+    refetchInterval: 5000,
   });
   const { data: operations = [] } = useQuery({
     queryKey: ["cooker-operations"],
@@ -1583,32 +1591,40 @@ export function CookerWorkflow({
       ];
     });
 
-  const sourceBatchesForSilo = (siloId: string) => {
-    const paddySources = eligibleBatchesForSilo(siloId);
-    const directPlantSources = eligibleDirectPlantBatchesForSilo(siloId);
-    const driedSources = eligibleDriedBatchesForSilo(siloId);
-    const currentSources = [...paddySources, ...directPlantSources, ...driedSources].sort(
-      (a: any, b: any) =>
-        new Date(b.issued_at || 0).getTime() - new Date(a.issued_at || 0).getTime(),
-    );
-    if (currentSources.length > 0) return currentSources;
-
-    return buildPaddyEntries(siloId, batches, dryerUnloadEvents).map((entry: any) => ({
-      ...entry.sourceItem,
-      id: entry.id,
-      batch_id: entry.sourceItem?.batch_id || entry.batchId || null,
-      sourceItem: entry.sourceItem || null,
-      plant_batch_id: entry.sourceItem?.plant_batch_id || null,
-      dried_plant_batch_id: entry.sourceItem?.dried_plant_batch_id || null,
-      paddy_issued_for_production_id: entry.sourceItem?.paddy_issued_for_production_id || null,
-      paddy_batches: entry.sourceItem?.paddy_batches || null,
-      issued_qty: entry.quantity,
-      used_qty: 0,
-      process: entry.processStage,
-      source_variety: entry.variety,
-      issued_at: entry.loadedAt,
-    }));
-  };
+  // What is in a silo right now, oldest first, each with the batch it belongs to.
+  // Built from the movement record, so batches that already left the silo are not offered again.
+  const sourceBatchesForSilo = (siloId: string) =>
+    [...buildPaddyEntries(siloId, batches, dryerUnloadEvents)]
+      .sort(
+        (a: any, b: any) => new Date(a.loadedAt || 0).getTime() - new Date(b.loadedAt || 0).getTime(),
+      )
+      .map((entry: any) => {
+        const sourceType = entry.sourceType || "paddy_batch";
+        const sourceId = entry.sourceBatchId || entry.batchId || null;
+        return {
+          ...entry.sourceItem,
+          id: entry.id,
+          sourceItem: entry.sourceItem || null,
+          source_type: sourceType,
+          source_batch_id: sourceType === "cooked_plant_batch" ? sourceId : null,
+          cooked_plant_batch_id: sourceType === "cooked_plant_batch" ? sourceId : null,
+          dried_plant_batch_id: sourceType === "dried_plant_batch" ? sourceId : null,
+          plant_batch_id: sourceType === "plant_batch" ? sourceId : null,
+          batch_id: sourceType === "paddy_batch" ? sourceId : null,
+          paddy_issued_for_production_id:
+            sourceType === "paddy_batch" && entry.sourceItem?.batch_id && entry.sourceItem?.id
+              ? entry.sourceItem.id
+              : null,
+          paddy_batches: entry.sourceItem?.paddy_batches || null,
+          issue_name: entry.sourceLabel,
+          issued_qty: entry.quantity,
+          used_qty: 0,
+          process: entry.processStage,
+          source_variety: entry.variety,
+          process_done: entry.processDone || null,
+          issued_at: entry.loadedAt,
+        };
+      });
   const issueSourceTotal = sourceSiloIds.reduce(
     (sum, id) => sum + Number(sourceSiloQuantities[id] || 0),
     0,
@@ -1645,9 +1661,10 @@ export function CookerWorkflow({
 
     return sourceSiloIds.map((siloId) => latestBySilo.get(siloId)).filter(Boolean);
   }, [selectedSourceBatches, sourceSiloIds]);
-  const hasSourceIdentity =
-    selectedSourceBatches.length > 0 &&
-    selectedSourceBatches.every((item: any) => Boolean(sourceBatchId(item)));
+  // Stock with no batch record can still be issued; it moves as plain silo stock.
+  const hasSourceIdentity = selectedSourceBatches.every((item: any) =>
+    Boolean(sourceBatchId(item)),
+  );
   const cookerAvailable =
     selectedCooker?.capacity == null
       ? null
@@ -1889,29 +1906,47 @@ export function CookerWorkflow({
       }
       const allocations = sourceSiloIds.flatMap((sourceSiloId) => {
         let remaining = Number(sourceSiloQuantities[sourceSiloId] || 0);
-        return sourceBatchesForSilo(sourceSiloId).flatMap((sourceBatch: any) => {
-          if (remaining <= 0) return [];
-          const quantity = Math.min(remaining, Number(sourceBatch.issued_qty || 0));
-          const batchId = sourceBatchId(sourceBatch);
-          if (!batchId || quantity <= 0) return [];
-          const driedPlantBatchId = sourceBatch.dried_plant_batch_id || null;
-          const plantBatchId = !driedPlantBatchId ? sourceBatch.plant_batch_id || null : null;
+        const rows: any[] = [];
+        sourceBatchesForSilo(sourceSiloId).forEach((sourceBatch: any) => {
+          if (remaining <= 0.0001) return;
+          const quantity = Number(
+            Math.min(remaining, Number(sourceBatch.issued_qty || 0)).toFixed(3),
+          );
+          if (quantity <= 0) return;
+          const cookedPlantBatchId = sourceBatch.cooked_plant_batch_id || null;
+          const driedPlantBatchId = !cookedPlantBatchId ? sourceBatch.dried_plant_batch_id || null : null;
+          const plantBatchId =
+            !cookedPlantBatchId && !driedPlantBatchId ? sourceBatch.plant_batch_id || null : null;
           const paddyBatchId =
-            !driedPlantBatchId && !plantBatchId ? sourceBatch.batch_id || null : null;
+            !cookedPlantBatchId && !driedPlantBatchId && !plantBatchId
+              ? sourceBatch.batch_id || null
+              : null;
           remaining -= quantity;
-          return [
-            {
-              source_paddy_silo_id: sourceSiloId,
-              paddy_batch_id: paddyBatchId,
-              plant_batch_id: plantBatchId,
-              dried_plant_batch_id: driedPlantBatchId,
-              paddy_issued_for_production_id:
-                sourceBatch.paddy_issued_for_production_id ||
-                (paddyBatchId ? sourceBatch.sourceItem?.id || sourceBatch.id : null),
-              quantity,
-            },
-          ];
+          rows.push({
+            source_paddy_silo_id: sourceSiloId,
+            paddy_batch_id: paddyBatchId,
+            plant_batch_id: plantBatchId,
+            dried_plant_batch_id: driedPlantBatchId,
+            ...(cookedPlantBatchId
+              ? { source_batch_id: cookedPlantBatchId, source_type: "cooked_plant_batch" }
+              : {}),
+            paddy_issued_for_production_id: paddyBatchId
+              ? sourceBatch.paddy_issued_for_production_id || null
+              : null,
+            quantity,
+          });
         });
+        if (remaining > 0.0001) {
+          // Stock in the silo beyond what the batch records cover still moves with the last batch.
+          if (rows.length > 0) {
+            rows[rows.length - 1].quantity = Number(
+              (rows[rows.length - 1].quantity + remaining).toFixed(3),
+            );
+          } else {
+            rows.push({ source_paddy_silo_id: sourceSiloId, quantity: Number(remaining.toFixed(3)) });
+          }
+        }
+        return rows;
       });
       const { data, error } = await supabase.rpc("issue_to_cooker", {
         p_cooker_id: cookerId,
@@ -2125,7 +2160,10 @@ export function CookerWorkflow({
             ["issued", "cooking", "completed", "unloading"].includes(operation.status),
         ) ||
         cookerHoldingEntries.some(
-          (entry: any) => String(entry.cooker_id) === String(cooker.id) && entry.status === "open",
+          (entry: any) =>
+            String(entry.cooker_id) === String(cooker.id) &&
+            entry.status === "open" &&
+            Boolean(entry.transferred_at),
         ),
     )
     .map((cooker: any) => ({
