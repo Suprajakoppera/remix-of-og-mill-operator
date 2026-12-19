@@ -1,5 +1,34 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797670957721,
+      "tag": "0000_mill_operations_schema_part_1",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797670985323,
+      "tag": "0001_mill_operations_schema_part_2",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797671014304,
+      "tag": "0002_mill_operations_access_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797671246091,
+      "tag": "0003_owner_exists_check",
+      "breakpoints": true
+    }
+  ]
 }

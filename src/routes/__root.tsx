@@ -12,6 +12,26 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { Toaster } from "@/components/ui/sonner";
+import { LanguageProvider } from "@/lib/language";
+import { supabase } from "@/integrations/supabase/client";
+
+const APP_NAME = "Rice Mill Operations";
+const APP_DESCRIPTION =
+  "Run a rice mill end to end: paddy intake, drying and cooking, milling, stock, sales and accounts.";
+
+// Screens that show silo, dryer and cooker status; refreshed when any storage place changes.
+const STORAGE_QUERY_KEYS = [
+  ["storage-places"],
+  ["storage-paddy-silos"],
+  ["storage-paddy-silos-issue"],
+  ["storage-dryers"],
+  ["storage-cookers"],
+  ["storage-places-mill"],
+  ["silos-storage-places"],
+  ["paddy-silos-for-issue-dryer"],
+  ["dryers-for-issue"],
+];
 
 function NotFoundComponent() {
   return (
@@ -81,16 +101,20 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lovable App" },
-      { name: "description", content: "Lovable Generated Project" },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "Lovable Generated Project" },
+      { title: APP_NAME },
+      { name: "description", content: APP_DESCRIPTION },
+            { property: "og:title", content: APP_NAME },
+      { property: "og:description", content: APP_DESCRIPTION },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
     ],
     links: [
+      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
+      },
       {
         rel: "stylesheet",
         href: appCss,
@@ -120,11 +144,67 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const router = useRouter();
+
+  // Sign-in and sign-out change what every screen may show.
+  useEffect(() => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      void router.invalidate();
+      if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+    });
+    return () => subscription.unsubscribe();
+  }, [queryClient, router]);
+
+  // Live silo, dryer and cooker status for signed-in staff.
+  useEffect(() => {
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        for (const queryKey of STORAGE_QUERY_KEYS) {
+          void queryClient.invalidateQueries({ queryKey, refetchType: "all" });
+        }
+      }, 250);
+    };
+    const stop = () => {
+      if (channel) void supabase.removeChannel(channel);
+      channel = null;
+    };
+    const start = () => {
+      if (channel) return;
+      channel = supabase
+        .channel(`storage-places-activity-${Math.random().toString(36).slice(2)}`)
+        .on(
+          "postgres_changes",
+          { event: "UPDATE", schema: "public", table: "storage_places" },
+          refresh,
+        )
+        .subscribe();
+    };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) start();
+      else stop();
+    });
+    return () => {
+      subscription.unsubscribe();
+      clearTimeout(timer);
+      stop();
+    };
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <LanguageProvider>
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+        <Toaster richColors position="top-right" />
+      </LanguageProvider>
     </QueryClientProvider>
   );
 }
