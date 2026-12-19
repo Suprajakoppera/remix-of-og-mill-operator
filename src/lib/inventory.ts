@@ -101,6 +101,8 @@ export type InventoryEntry = {
   batchId?: string | null;
   sourceType?: "plant_batch" | "dried_plant_batch" | "cooked_plant_batch" | "paddy_batch";
   sourceBatchId?: string | null;
+  /** The dried or cooked batch this stock came out of, for its full drying and cooking history. */
+  historyBatchId?: string | null;
   sequenceNo?: number;
   /** What has been done to the batch so far, e.g. "Dry-01:00:00 • Boil-00:40:00 • Steam-00:15:00". */
   processDone?: string;
@@ -445,6 +447,11 @@ export function buildPaddyEntries(
         processDone: entry.item?.process_done || undefined,
         sourceBatchId:
           entry.item?.source_batch_id || entry.item?.batch_id || issueMeta.batch?.id || null,
+        historyBatchId:
+          entry.item?.source_type === "dried_plant_batch" ||
+          entry.item?.source_type === "cooked_plant_batch"
+            ? entry.item?.source_batch_id || null
+            : entry.item?.cooked_plant_batch_id || entry.item?.dried_plant_batch_id || null,
         movementHistory: entry.movementHistory ?? [
           {
             id: `${siloId}-${index}-0`,

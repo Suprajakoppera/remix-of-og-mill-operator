@@ -4194,6 +4194,8 @@ function PlantPage() {
                           sourceLabel: entry.sourceLabel || entry.lotNumber || "Batch",
                           lotNumber: entry.lotNumber || "—",
                           loadedAt: entry.loadedAt || latestLoadedAt,
+                          processDone: entry.processDone,
+                          historyBatchId: entry.historyBatchId ?? null,
                         }))
                       : [{
                           id: `silo-${s.id}-fallback`,
