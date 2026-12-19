@@ -4054,6 +4054,28 @@ export type Database = {
         }
         Relationships: []
       }
+      uploaded_rows_archive: {
+        Row: {
+          archive_id: number
+          archived_at: string
+          row_data: NonNullable<Json>
+          source_table: string
+        }
+        ComputedFields: never
+        Insert: {
+          archive_id?: never
+          archived_at?: string
+          row_data: NonNullable<Json>
+          source_table: string
+        }
+        Update: {
+          archive_id?: never
+          archived_at?: string
+          row_data?: NonNullable<Json>
+          source_table?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
