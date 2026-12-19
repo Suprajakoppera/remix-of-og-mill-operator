@@ -712,6 +712,37 @@ function PlantPage() {
     },
   });
 
+  // Unloads that were finished with TRANSFER COMPLETE, newest first.
+  const { data: transferredUnloadBatchesDb = [] } = useQuery({
+    queryKey: ["transferred-unload-batches"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("active_unload_batches")
+        .select(`
+          id,
+          dried_plant_batch_id,
+          dryer_id,
+          status,
+          unload_quantity,
+          started_at,
+          completed_at,
+          created_at,
+          active_unload_destinations(
+            id,
+            target_silo_id,
+            quantity,
+            lot_number
+          )
+        `)
+        .eq("status", "completed")
+        .order("completed_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(50);
+      if (error) console.error("Error fetching transferred unload batches:", error);
+      return data ?? [];
+    },
+  });
+
   const { data: godowns } = useQuery({
     queryKey: ["storage-godowns"],
     queryFn: async () => (await supabase.from("storage_places").select("id, name, quantity, capacity, type").eq("type", "godown_silos").order("name")).data ?? [],
@@ -1051,8 +1082,7 @@ function PlantPage() {
   });
 
   // Active unload batches mirror the database, with the full details of the batch being unloaded.
-  useEffect(() => {
-    const displayActiveBatches: typeof activeUnloadBatches = (activeUnloadBatchesDb ?? []).map((dbBatch: any) => {
+  const toUnloadBatchDisplay = (dbBatch: any) => {
       const details = getDriedBatchDetails(String(dbBatch.dried_plant_batch_id));
       const dryer = dryers?.find((d: any) => String(d.id) === String(dbBatch.dryer_id));
 
@@ -1093,8 +1123,12 @@ function PlantPage() {
         unloadDestinations,
         status: "transfer_pending" as const,
         createdAt: dbBatch.created_at,
+        completedAt: (dbBatch.completed_at ?? null) as string | null,
       };
-    });
+  };
+
+  useEffect(() => {
+    const displayActiveBatches: typeof activeUnloadBatches = (activeUnloadBatchesDb ?? []).map(toUnloadBatchDisplay);
 
     // Only replace the list when it really changed, so loading queries cannot cause a render loop.
     setActiveUnloadBatches((prev) =>
@@ -3133,6 +3167,7 @@ function PlantPage() {
     onSuccess: () => {
       toast.success(t("Transfer completed successfully"));
       qc.invalidateQueries({ queryKey: ["active-unload-batches"] });
+      qc.invalidateQueries({ queryKey: ["transferred-unload-batches"] });
       qc.invalidateQueries({ queryKey: ["dried-plant-batches"] });
       qc.invalidateQueries({ queryKey: ["storage-places"] });
       qc.invalidateQueries({ queryKey: ["storage-dryers"] });
@@ -3747,7 +3782,9 @@ function PlantPage() {
     unloadDestinations: Array<{ destId: string; destName: string; destType: string; qty: number; lotNumber?: string }>;
     status: "transfer_pending"; // for future expansion
     createdAt: string;
+    completedAt: string | null;
   }> > ([]);
+  const [unloadSubTab, setUnloadSubTab] = useState("select-dryer");
   const [cookerUnloadTargets, setCookerUnloadTargets] = useState<Record<string, string>>({});
   const [cookerUnloadQty, setCookerUnloadQty] = useState<Record<string, string>>({});
   const [cookerUnloadErrors, setCookerUnloadErrors] = useState<Record<string, string>>({});
@@ -3851,24 +3888,35 @@ function PlantPage() {
     return Array.from(map.values());
   }, [issued, dryingEvents, paddySiloById]);
 
-  const activeUnloadBatchesCard = activeUnloadBatches.length > 0 ? (
-              <Card className="p-4 mt-6 border-orange-200 bg-orange-50">
+  const transferredUnloadBatches: typeof activeUnloadBatches = (transferredUnloadBatchesDb as any[]).map(toUnloadBatchDisplay);
+
+  const renderUnloadBatchList = (batches: typeof activeUnloadBatches, transferred: boolean) => (
+              <Card className={`p-4 ${transferred ? "border-green-200 bg-green-50" : "border-orange-200 bg-orange-50"}`}>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <Label className="text-lg font-semibold">{t("Active Unload Batches")}</Label>
-                    <Badge variant="secondary">{activeUnloadBatches.length} {' '}{t("pending")}</Badge>
+                    <Label className="text-lg font-semibold">{transferred ? t("Transferred Batches") : t("Active Batches")}</Label>
+                    <Badge variant="secondary">{batches.length}{' '}{transferred ? t("transferred") : t("pending")}</Badge>
                   </div>
 
                   <div className="space-y-4">
-                    {activeUnloadBatches.map((activeBatch) => (
+                    {batches.length === 0 ? (
+                      <div className="rounded border border-dashed bg-white p-4 text-center text-sm text-muted-foreground">
+                        {transferred ? t("No transferred batches") : t("No active batches")}
+                      </div>
+                    ) : null}
+                    {batches.map((activeBatch) => (
                       <Card key={activeBatch.id} className="p-4 bg-white border-border space-y-4">
                         {/* Header */}
                         <div className="flex items-start justify-between pb-3 border-b border-border">
                           <div>
                             <div className="text-lg font-semibold">{t("DRIED PLANT BATCH")}{' '}{activeBatch.driedBatchNumber}</div>
                             <div className="text-sm text-muted-foreground mt-1">
-                              {t("Status:")}{' '}<span className="font-medium text-orange-600">{t("TRANSFER PENDING")}</span>
+                              {t("Status:")}{' '}<span className={`font-medium ${transferred ? "text-green-600" : "text-orange-600"}`}>{transferred ? t("TRANSFERRED") : t("TRANSFER PENDING")}</span>
                             </div>
+                            <div className="text-sm text-muted-foreground">{t("Transfer Started")}: {fmtDateTime(new Date(activeBatch.createdAt))}</div>
+                            {transferred && activeBatch.completedAt ? (
+                              <div className="text-sm font-medium text-green-700">{t("Transfer Completed")}: {fmtDateTime(new Date(activeBatch.completedAt))}</div>
+                            ) : null}
                             <div className="text-sm text-muted-foreground">{t("Dryer:")}{' '}{activeBatch.drierName}</div>
                             {activeBatch.uniqueProcesses.length > 0 && (
                               <div className="text-sm text-muted-foreground">{t("Process:")}{' '}{activeBatch.uniqueProcesses.map((p: string) => sentenceCaseProcess(normalizeProcess(p))).join(", ")}</div>
@@ -3913,6 +3961,8 @@ function PlantPage() {
                           </div>
                         )}
 
+                        <BatchHistory batchId={activeBatch.driedBatchId} showTotals={false} />
+
                         {/* Unload Destinations */}
                         <div className="space-y-2">
                           <div className="text-sm font-medium">{t("Unload Destinations")}</div>
@@ -3928,13 +3978,14 @@ function PlantPage() {
                           ))}
                           <div className="pt-2 border-t border-border mt-3">
                             <div className="flex justify-between items-center font-semibold">
-                              <span>{t("Total to Transfer:")}</span>
+                              <span>{transferred ? t("Total Transferred:") : t("Total to Transfer:")}</span>
                               <span>{ton(activeBatch.unloadDestinations.reduce((sum, d) => sum + d.qty, 0))}</span>
                             </div>
                           </div>
                         </div>
 
                         {/* TRANSFER COMPLETE Button */}
+                        {!transferred && (
                         <div className="pt-3 flex gap-2">
                           <Button
                             className="flex-1 h-10"
@@ -3954,12 +4005,13 @@ function PlantPage() {
                             {completeUnloadBatch.isPending ? "Completing Transfer…" : "TRANSFER COMPLETE"}
                           </Button>
                         </div>
+                        )}
                       </Card>
                     ))}
                   </div>
                 </div>
               </Card>
-  ) : null;
+  );
 
   return (
     <div className="max-w-6xl mx-auto">
@@ -4039,7 +4091,7 @@ function PlantPage() {
                 {t("No dryers are currently holding dried rice ready for unloading.")}</Card>
             )}
 
-            {activeUnloadBatchesCard}
+            {activeUnloadBatches.length > 0 ? <div className="mt-6">{renderUnloadBatchList(activeUnloadBatches, false)}</div> : null}
 
             <DryAnalysisDialog
               open={dryAnalysisModalOpen}
@@ -5062,7 +5114,15 @@ function PlantPage() {
         </TabsContent>
 
         <TabsContent value="unload">
-          {activeUnloadBatchesCard ? <div className="mb-4">{activeUnloadBatchesCard}</div> : null}
+          <Tabs value={unloadSubTab} onValueChange={setUnloadSubTab} className="space-y-4">
+          <TabsList className="w-full justify-start">
+            <TabsTrigger value="select-dryer">{t("Select Dryer")}</TabsTrigger>
+            <TabsTrigger value="active-batches">
+              {t("Active Batches")}{activeUnloadBatches.length > 0 ? ` (${activeUnloadBatches.length})` : ""}
+            </TabsTrigger>
+            <TabsTrigger value="transferred-batches">{t("Transferred Batches")}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="select-dryer">
           <Card className="p-4">
             <div className="space-y-3">
               <div>
@@ -5651,6 +5711,7 @@ function PlantPage() {
                           setUnloadGodownLotInput({});
                           setUnloadGodownQtyInput({});
                           setUnloadErrors({});
+                          setUnloadSubTab("active-batches");
                           
                           toast.success(t("Unload batch created. Review and click TRANSFER COMPLETE to finalize."));
                         }).catch((err) => {
@@ -5666,8 +5727,14 @@ function PlantPage() {
               )}
             </div>
           </Card>
-
-
+          </TabsContent>
+          <TabsContent value="active-batches">
+            {renderUnloadBatchList(activeUnloadBatches, false)}
+          </TabsContent>
+          <TabsContent value="transferred-batches">
+            {renderUnloadBatchList(transferredUnloadBatches, true)}
+          </TabsContent>
+          </Tabs>
 
           <UnloadSiloAnalysisDialog
             open={unloadSiloAnalysisModalOpen}
