@@ -132,3 +132,12 @@ export async function createFirstOwner(input: {
   }
   return account;
 }
+
+/** Erases all transactional data. Callers must confirm the Owner first. */
+export async function runMasterReset() {
+  const { error } = await supabaseAdmin.rpc("master_reset");
+  if (error) {
+    console.error("Master reset failed:", error);
+    throw new Error("Reset failed");
+  }
+}

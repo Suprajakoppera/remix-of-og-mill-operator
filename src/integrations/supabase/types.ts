@@ -4468,6 +4468,7 @@ export type Database = {
         Returns: boolean
       }
       is_owner: { Args: { _user_id: string }; Returns: boolean }
+      is_staff: { Args: { _user_id: string }; Returns: boolean }
       issue_to_cooker: {
         Args: { p_allocations: Json; p_cooker_id: string; p_process: string }
         Returns: string

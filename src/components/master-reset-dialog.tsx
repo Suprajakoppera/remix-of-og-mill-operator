@@ -8,11 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useLanguage } from "@/lib/language";
+import { useServerFn } from "@tanstack/react-start";
+import { ownerMasterReset } from "@/lib/users-admin.functions";
 
 export function MasterResetDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const { t } = useLanguage();
   const qc = useQueryClient() as any;
   const [confirm, setConfirm] = useState("");
+  const runReset = useServerFn(ownerMasterReset);
 
   const backup = useMutation({
     mutationFn: async () => {
@@ -33,8 +36,7 @@ export function MasterResetDialog({ open, onOpenChange }: { open: boolean; onOpe
 
   const reset = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.rpc("master_reset" as any);
-      if (error) throw error;
+      await runReset();
     },
     onSuccess: () => {
       localStorage.removeItem("plant-batch-ui-numbering-v1");

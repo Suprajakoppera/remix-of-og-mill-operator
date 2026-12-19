@@ -11,6 +11,7 @@ import {
   deleteAccount,
   grantRole,
   revokeRole,
+  runMasterReset,
   setAccountPassword,
 } from "./users-admin.server";
 
@@ -125,4 +126,12 @@ export const setupFirstOwner = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const account = await createFirstOwner(data);
     return { email: account.email };
+  });
+
+export const ownerMasterReset = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertOwner(context.supabase, context.userId);
+    await runMasterReset();
+    return { ok: true };
   });
