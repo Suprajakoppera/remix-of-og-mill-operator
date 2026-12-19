@@ -617,6 +617,8 @@ function PlantPage() {
     queryKey: ["dryer-holding-entries-start"],
     queryFn: async () =>
       (await supabase.from("dryer_holding_entries").select("id, dryer_id, status")).data ?? [],
+    // Holdings are created and completed on the Issue to Dryer screen, so keep this fresh for START DRYER.
+    refetchInterval: 5000,
   });
 
   const { data: driedPlantBatches = [] } = useQuery({
@@ -2050,6 +2052,7 @@ function PlantPage() {
                           : { p_dryer_id: dryer.id },
                       );
                       if (error) throw error;
+                      qc.invalidateQueries({ queryKey: ["dryer-holding-entries-start"] });
                       qc.invalidateQueries({ queryKey: ["storage-dryers"] });
                       qc.invalidateQueries({ queryKey: ["dryer-runs"] });
                       qc.invalidateQueries({ queryKey: ["dried-plant-batches"] });

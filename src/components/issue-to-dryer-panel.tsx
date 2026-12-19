@@ -208,7 +208,7 @@ export function IssueToDryerPanel() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("dryer_holding_entries")
-        .select("id, dryer_id, plant_batch_id, quantity, status, entered_at, closed_at")
+        .select("id, dryer_id, plant_batch_id, quantity, status, entered_at, closed_at, transferred_at")
         .order("entered_at", { ascending: false });
       if (error) throw error;
       return data ?? [];
@@ -261,6 +261,17 @@ export function IssueToDryerPanel() {
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
   }, [events]);
+  // Raw intake leaves the paddy batch without a process; the production issue carries it.
+  const processForSourceBatch = (sourceBatch: any, source: any) => {
+    if (sourceBatch?.process) return sourceBatch.process;
+    const issue = issuedBatches.find(
+      (item: any) =>
+        item.process &&
+        (String(item.id) === String(source?.source_issue_id) ||
+          String(relation(item.paddy_batches)?.id) === String(source?.source_batch_id)),
+    );
+    return issue?.process || "";
+  };
   const holdingGroups = useMemo(() => {
     const map = new Map<string, any>();
     dryerHoldingEntries.forEach((entry: any) => {
@@ -274,7 +285,7 @@ export function IssueToDryerPanel() {
       const sourceBatch = initialBatches.find(
         (item: any) => String(item.id) === String(sources[0]?.source_batch_id),
       );
-      const process = sourceBatch?.process || "—";
+      const process = processForSourceBatch(sourceBatch, sources[0]) || "—";
       const variety = sourceBatch?.variety || "—";
       map.set(sessionId, {
         sessionId,
@@ -314,12 +325,13 @@ export function IssueToDryerPanel() {
       });
     });
     return Array.from(map.values());
-  }, [dryerHoldingEntries, dryerHoldingSources, initialBatches, plantBatches]);
+  }, [dryerHoldingEntries, dryerHoldingSources, initialBatches, issuedBatches, plantBatches]);
   const siloInventory = (siloId: string) => buildPaddyEntries(siloId, issuedBatches, events);
   const activeBatches = [
     ...grouped.filter((batch) => batch.events.some((event: any) => event.status === "issued")),
     ...holdingGroups.filter((holding: any) =>
       ["open", "pending"].includes(holding.holdingEntry.status) &&
+      !holding.holdingEntry.transferred_at &&
       !grouped.some((batch) => batch.sessionId === holding.sessionId),
     ),
   ];
@@ -327,7 +339,9 @@ export function IssueToDryerPanel() {
     batch.events.every((event: any) => event.status === "unloaded"),
   );
   const cleanTransferredBatches = holdingGroups.filter(
-    (holding: any) => ["closed", "completed"].includes(holding.holdingEntry.status),
+    (holding: any) =>
+      Boolean(holding.holdingEntry.transferred_at) ||
+      ["closed", "completed"].includes(holding.holdingEntry.status),
   );
   const sourceTotal = selectedSilos.reduce((sum, item) => sum + item.quantity, 0);
   const destinationTotal = selectedDryers.reduce((sum, item) => sum + item.quantity, 0);
@@ -488,14 +502,7 @@ export function IssueToDryerPanel() {
           : { p_session_id: batch.sessionId },
       );
       if (error) throw error;
-      if (batch.holdingEntry) {
-        const { error: closeError } = await supabase
-          .from("dryer_holding_entries")
-          .update({ status: "closed", closed_at: new Date().toISOString() })
-          .eq("id", batch.holdingEntry.id)
-          .eq("status", "open");
-        if (closeError) throw closeError;
-      }
+      // The holding stays open after the transfer: starting the dryer is what closes it.
     },
     onSuccess: () => {
       toast.success(t("Transfer completed"));
@@ -503,6 +510,8 @@ export function IssueToDryerPanel() {
       queryClient.invalidateQueries({ queryKey: ["issue-dryer-holding-entries"] });
       queryClient.invalidateQueries({ queryKey: ["issue-dryer-holding-sources"] });
       queryClient.invalidateQueries({ queryKey: ["storage-places"] });
+      queryClient.invalidateQueries({ queryKey: ["storage-dryers"] });
+      queryClient.invalidateQueries({ queryKey: ["dryer-holding-entries-start"] });
     },
     onError: (error: any) => toast.error(error.message || "Failed to complete transfer"),
   });
@@ -546,7 +555,7 @@ export function IssueToDryerPanel() {
         (item: any) => String(item.id) === String(source.source_batch_id),
       );
       return {
-        process: source.process || sourceBatch?.process || "",
+        process: source.process || processForSourceBatch(sourceBatch, source),
         variety: source.variety || sourceBatch?.variety || "",
       };
     }) ?? [];
@@ -632,9 +641,9 @@ export function IssueToDryerPanel() {
               <div className="mt-1 text-xs text-muted-foreground">
                 {t("Transfer Started")}: {new Date(batch.createdAt).toLocaleString(getIntlLocale())}
               </div>
-              {transferred && batch.holdingEntry?.closed_at ? (
+              {transferred && (batch.holdingEntry?.transferred_at || batch.holdingEntry?.closed_at) ? (
                 <div className="mt-1 text-xs font-medium text-green-700">
-                  {t("Transfer Completed")}: {new Date(batch.holdingEntry.closed_at).toLocaleString(getIntlLocale())}
+                  {t("Transfer Completed")}: {new Date(batch.holdingEntry.transferred_at || batch.holdingEntry.closed_at).toLocaleString(getIntlLocale())}
                 </div>
               ) : null}
             </div>

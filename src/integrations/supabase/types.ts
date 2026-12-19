@@ -1305,6 +1305,7 @@ export type Database = {
           plant_batch_id: string
           quantity: number
           status: string
+          transferred_at: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1316,6 +1317,7 @@ export type Database = {
           plant_batch_id: string
           quantity: number
           status?: string
+          transferred_at?: string | null
         }
         Update: {
           closed_at?: string | null
@@ -1326,6 +1328,7 @@ export type Database = {
           plant_batch_id?: string
           quantity?: number
           status?: string
+          transferred_at?: string | null
         }
         Relationships: [
           {
@@ -4384,6 +4387,13 @@ export type Database = {
           p_plant_batch_ids: string[]
         }
         Returns: string
+      }
+      dryer_holding_metadata: {
+        Args: { p_dryer_id: string; p_include_holding_id?: string }
+        Returns: {
+          process: string
+          variety: string
+        }[]
       }
       email_for_username: { Args: { _username: string }; Returns: string }
       ensure_allocation_plant_batch: {
