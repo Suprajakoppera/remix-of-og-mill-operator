@@ -428,7 +428,7 @@ export function SiloCard({
   if (flipped) {
     return (
       <Card
-        className="relative min-h-[220px] cursor-pointer border border-primary bg-white p-3"
+        className="relative max-h-full min-h-[220px] cursor-pointer overflow-y-auto border border-primary bg-white p-3"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2">
