@@ -8,6 +8,27 @@
       "when": 1797687166204,
       "tag": "0000_backup_export_server_only",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797688456820,
+      "tag": "0001_batch_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797688713978,
+      "tag": "0002_batch_history_before_cooking",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797689095245,
+      "tag": "0003_cooker_unload_marks_cooker_unloaded",
+      "breakpoints": true
     }
   ]
 }

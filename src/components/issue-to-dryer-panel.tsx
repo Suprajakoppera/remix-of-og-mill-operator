@@ -17,6 +17,7 @@ import {
 import { StorageActivityCard } from "@/components/storage-activity-card";
 import { isStorageLocationHolding } from "@/lib/storage-activity";
 import { buildPaddyEntries } from "@/lib/inventory";
+import { BatchHistory } from "@/components/batch-history";
 import { qtl, sentenceCaseProcess, ton } from "@/lib/format";
 import { toast } from "sonner";
 import { useLanguage } from "@/lib/language";
@@ -167,7 +168,7 @@ export function IssueToDryerPanel() {
           .order("name")
       ).data ?? [],
   });
-  const { data: issuedBatches = [] } = useQuery({
+  const { data: issuedBatches = [], isFetched: issuedBatchesLoaded } = useQuery({
     queryKey: ["issue-dryer-issued-batches"],
     queryFn: async () =>
       (
@@ -189,7 +190,7 @@ export function IssueToDryerPanel() {
           .order("created_at", { ascending: false })
       ).data ?? [],
   });
-  const { data: events = [] } = useQuery({
+  const { data: events = [], isFetched: eventsLoaded } = useQuery({
     queryKey: ["issue-dryer-events"],
     queryFn: async () =>
       (
@@ -265,11 +266,19 @@ export function IssueToDryerPanel() {
   // Raw intake leaves the paddy batch without a process; the production issue carries it.
   const processForSourceBatch = (sourceBatch: any, source: any) => {
     if (sourceBatch?.process) return sourceBatch.process;
+    // One paddy batch can be issued several times with different processes, so the
+    // exact issue wins; the batch-wide match is only for sources that name no issue.
+    const exact = source?.source_issue_id
+      ? issuedBatches.find(
+          (item: any) => item.process && String(item.id) === String(source.source_issue_id),
+        )
+      : null;
+    if (exact) return exact.process;
+    if (source?.source_issue_id) return "";
     const issue = issuedBatches.find(
       (item: any) =>
         item.process &&
-        (String(item.id) === String(source?.source_issue_id) ||
-          String(relation(item.paddy_batches)?.id) === String(source?.source_batch_id)),
+        String(relation(item.paddy_batches)?.id) === String(source?.source_batch_id),
     );
     return issue?.process || "";
   };
@@ -435,6 +444,8 @@ export function IssueToDryerPanel() {
     mutationFn: async () => {
       if (!quantitiesMatch || !selectedSilos.length || !selectedDryers.length)
         throw new Error("Source and destination quantities must match");
+      if (!eventsLoaded || !issuedBatchesLoaded)
+        throw new Error("Silo contents are still loading. Please try again in a moment.");
       const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       // Take from each selected silo oldest batch first, so every batch keeps its own history.
       const sourceAllocations = selectedSilos.flatMap((selection) => {
@@ -584,8 +595,8 @@ export function IssueToDryerPanel() {
         (item: any) => String(item.id) === String(source.source_batch_id),
       );
       return {
-        process: source.process || processForSourceBatch(sourceBatch, source),
-        variety: source.variety || sourceBatch?.variety || "",
+        process: source.process || plantBatch?.process || processForSourceBatch(sourceBatch, source),
+        variety: source.variety || plantBatch?.variety || sourceBatch?.variety || "",
       };
     }) ?? [];
     const sources = Array.from(
@@ -727,6 +738,7 @@ export function IssueToDryerPanel() {
               ))}
             </div>
           </div>
+          <BatchHistory batchId={plantBatch?.id} />
           <div className="rounded border border-blue-200 bg-white/80 p-3 text-xs">
             <div className="mb-2 text-sm font-semibold">{t("DRYING HISTORY")}</div>
             <div className="mb-3 text-muted-foreground">{t("No dryer run history recorded yet.")}</div>
@@ -942,7 +954,7 @@ export function IssueToDryerPanel() {
           </div>
           <Button
             className="mt-4 w-full"
-            disabled={!quantitiesMatch || issue.isPending}
+            disabled={!quantitiesMatch || issue.isPending || !eventsLoaded || !issuedBatchesLoaded}
             onClick={() => issue.mutate()}
           >
             {issue.isPending ? t("Issuing…") : t("ISSUE TO DRYER")}

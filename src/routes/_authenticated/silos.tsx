@@ -1729,6 +1729,50 @@ function Page() {
   );
   const averageFill = totalCapacity > 0 ? totalQuantity / totalCapacity : 0;
 
+  // Dried stock carries the analysis taken before drying (on its plant batches) and
+  // during or after drying (on the dried batch itself), wherever it is stored afterwards.
+  const dryingAnalysesFor = useMemo(() => {
+    const byPlantBatchId = new Map<string, any[]>();
+    const byDriedBatchId = new Map<string, any[]>();
+    (plantBatchAnalyses as any[]).forEach((analysis) => {
+      if (analysis.plant_batch_id) {
+        const key = String(analysis.plant_batch_id);
+        byPlantBatchId.set(key, [...(byPlantBatchId.get(key) ?? []), analysis]);
+      }
+      if (analysis.dried_plant_batch_id) {
+        const key = String(analysis.dried_plant_batch_id);
+        byDriedBatchId.set(key, [...(byDriedBatchId.get(key) ?? []), analysis]);
+      }
+    });
+    const plantBatchIdsByDriedBatchId = new Map<string, string[]>();
+    (driedBatchSources as any[]).forEach((source) => {
+      if (!source.dried_plant_batch_id || !source.plant_batch_id) return;
+      const key = String(source.dried_plant_batch_id);
+      plantBatchIdsByDriedBatchId.set(key, [
+        ...(plantBatchIdsByDriedBatchId.get(key) ?? []),
+        String(source.plant_batch_id),
+      ]);
+    });
+    return (entry: InventoryEntry): any[] => {
+      const driedBatchId =
+        (entry.sourceItem as any)?.dried_plant_batch_id ||
+        (entry.sourceType === "dried_plant_batch" ? entry.sourceBatchId : null);
+      if (!driedBatchId) return [];
+      const seen = new Set<string>();
+      return [
+        ...(plantBatchIdsByDriedBatchId.get(String(driedBatchId)) ?? []).flatMap(
+          (plantBatchId) => byPlantBatchId.get(plantBatchId) ?? [],
+        ),
+        ...(byDriedBatchId.get(String(driedBatchId)) ?? []),
+      ].filter((record) => {
+        const key = String(record.id);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    };
+  }, [plantBatchAnalyses, driedBatchSources]);
+
   const selectedSilo = useMemo(
     () => (silosWithDerivedQty ?? []).find((silo: any) => silo.id === selectedSiloId) ?? null,
     [silosWithDerivedQty, selectedSiloId],
@@ -1804,6 +1848,8 @@ function Page() {
               : []),
           ]);
         }
+        const driedStockAnalyses = dryingAnalysesFor(entry);
+        if (driedStockAnalyses.length > 0) analysisRecords = driedStockAnalyses;
         return {
           ...entry,
           analysisRecords,
@@ -3178,7 +3224,16 @@ function Page() {
                                 sourceLabel: entry.sourceLabel,
                                 lotNumber: entry.lotNumber,
                                 loadedAt: entry.loadedAt,
-                                analysisRecords: entry.analysisRecords,
+                                analysisRecords: entry.analysisRecords?.length
+                                  ? entry.analysisRecords
+                                  : dryingAnalysesFor(entry),
+                                historyBatchId:
+                                  entry.sourceType === "dried_plant_batch" ||
+                                  entry.sourceType === "cooked_plant_batch"
+                                    ? entry.sourceBatchId
+                                    : (entry.sourceItem as any)?.dried_plant_batch_id ||
+                                      (entry.sourceItem as any)?.cooked_plant_batch_id ||
+                                      null,
                               }))}
                               isSelected={selectedSiloId === silo.id}
                               onClick={() => setSelectedSiloId(silo.id)}
@@ -3203,10 +3258,7 @@ function Page() {
                                   ? String(unloadMetadata.process_done)
                                   : silo.type === "cooker"
                                   ? (quantity > 0 ? cookerProcessDoneById.get(String(silo.id)) : undefined)
-                                  : ["paddy_silo", "mill_paddy_silo"].includes(silo.type)
-                                    ? processHistoryBySourceSiloId.get(String(silo.id)) ||
-                                      cookerProcessDoneBySourceSiloId.get(String(silo.id))
-                                    : undefined
+                                  : undefined
                               }
                               total_run_time_seconds={
                                 silo.type === "dryer"

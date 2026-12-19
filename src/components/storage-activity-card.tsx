@@ -18,15 +18,25 @@ export function StorageActivityCard(
       (
         await supabase
           .from("process_cycle_history")
-          .select("cycle_number, process_type, process_name, started_at, ended_at")
+          .select("cycle_number, process_type, process_name, started_at, ended_at, lineage_key")
           .eq("physical_place_id", props.id)
           .order("cycle_number", { ascending: true })
           .order("started_at", { ascending: true })
       ).data ?? [],
     refetchInterval: 3000,
   });
+  // Only the batch in the place right now counts: an empty place shows nothing, and
+  // runs that belonged to an earlier batch in the same place are left out.
+  const historyRows = processHistory as any[];
+  const currentLineageKey = [...historyRows]
+    .sort((x, y) => new Date(y.started_at || 0).getTime() - new Date(x.started_at || 0).getTime())[0]
+    ?.lineage_key;
+  const currentHistory =
+    Number(props.quantity || 0) > 0
+      ? historyRows.filter((row) => row.lineage_key === currentLineageKey)
+      : [];
   const historyLabel = Array.from<[string, number]>(
-    (processHistory as any[]).reduce((groups: Map<string, number>, row: any) => {
+    currentHistory.reduce((groups: Map<string, number>, row: any) => {
       const processName = row.process_type === "cooker" ? row.process_name || t("Steam") : t("Dry");
       const key = `${row.cycle_number}:${row.process_type}:${processName}`;
       const end = row.ended_at ? new Date(row.ended_at).getTime() : Date.now();
@@ -101,7 +111,7 @@ function StorageActivityCardWithQuery(
   props: SiloCardProps & { recentActivityOverride?: StorageRecentActivity | null },
 ) {
   const { t } = useLanguage();
-  const { activities } = useStorageRecentActivity([props.id]);
+  const { activities, isPending } = useStorageRecentActivity([props.id]);
   const cardProps = { ...props };
   for (const key of [
     "loadedAtProp",
@@ -166,7 +176,7 @@ function StorageActivityCardWithQuery(
   return (
     <SiloCard
       {...cardProps}
-      recentActivity={props.recentActivityOverride ?? storedActivity ?? fallbackActivity}
+      recentActivity={props.recentActivityOverride ?? storedActivity ?? (isPending ? null : fallbackActivity)}
     />
   );
 }

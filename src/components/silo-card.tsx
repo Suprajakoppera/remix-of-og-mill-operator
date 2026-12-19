@@ -1,4 +1,5 @@
 import { Card } from "@/components/ui/card";
+import { BatchHistory } from "@/components/batch-history";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SiloDisplayGraphic } from "@/components/silo-display-graphic";
@@ -15,6 +16,8 @@ export interface InventoryEntry {
   variety?: string;
   processStage?: string;
   processDone?: string;
+  /** The dried or cooked batch this stock came out of, for its full drying and cooking history. */
+  historyBatchId?: string | null;
   sourceLabel?: string;
   lotNumber?: string;
   loadedAt?: string | number | null;
@@ -158,12 +161,16 @@ export function SiloCard({
       recentActivity?.eventType ?? "",
     );
   const isEmptySilo = filled <= 0;
+  // An empty place only describes a batch while one is on its way in or out, not the last one it held.
+  const isActiveMovement =
+    ["loading", "unloading"].includes(String(activity).toLowerCase()) ||
+    ["loading_started", "unloading_started"].includes(recentActivity?.eventType ?? "");
   const displayVarieties = isEmptySilo ? [] : inventoryVarieties.slice(0, 1);
   const displayProcesses = isEmptySilo
     ? []
     : inventoryProcesses.slice(0, 1).map((process) => sentenceCaseProcess(process));
   const metadataVarieties = isEmptySilo
-    ? isMovement && movementMetadataVariety
+    ? isActiveMovement && movementMetadataVariety
       ? [movementMetadataVariety]
       : []
     : inventoryVarieties.length
@@ -172,7 +179,7 @@ export function SiloCard({
         ? [movementMetadataVariety]
         : varieties;
   const metadataProcesses = isEmptySilo
-    ? isMovement && movementMetadataProcess
+    ? isActiveMovement && movementMetadataProcess
       ? [sentenceCaseProcess(movementMetadataProcess)]
       : []
     : inventoryProcesses.length
@@ -230,7 +237,13 @@ export function SiloCard({
       .join(":");
   }
 
-  const resolvedProcessDoneLabel = processDoneLabel;
+  // Stock that was dried or cooked earlier carries its own process times with it.
+  const resolvedProcessDoneLabel =
+    processDoneLabel ||
+    [...inventory]
+      .sort((a, b) => new Date(b.loadedAt || 0).getTime() - new Date(a.loadedAt || 0).getTime())
+      .find((entry) => entry.processDone)?.processDone ||
+    "";
   const processDoneRows = resolvedProcessDoneLabel
     .split("•")
     .map((row) => row.trim())
@@ -440,12 +453,19 @@ export function SiloCard({
                 <div>{t("Process")}: {entry.processStage || "—"}</div>
                 <div>{t("Process Done")}: {entry.processDone || "—"}</div>
                 <div>{t("Variety")}: {entry.variety || "—"}</div>
-                {entry.analysisRecords?.length ? (
+                {entry.historyBatchId ? (
+                  <BatchHistory
+                    batchId={entry.historyBatchId}
+                    includeCurrent
+                    showTotals={false}
+                    className="mt-2"
+                  />
+                ) : entry.analysisRecords?.length ? (
                   <div className="mt-2 border-t border-border pt-2">
                     <div className="font-semibold">{t("Analysis")}</div>
                     {entry.analysisRecords.map((record, index) => (
                       <div key={`${entry.id}-analysis-${index}`} className="text-muted-foreground">
-                        {record.stage || "—"}: Broken {record.broken ?? "—"}% · Rice {record.rice ?? "—"}% · Moisture {record.moisture ?? "—"}%
+                        {({ before: "Before Drying", during: "During Drying", after: "After Drying" } as Record<string, string>)[String(record.stage)] || record.stage || "—"}: Broken {record.broken ?? "—"}% · Rice {record.rice ?? "—"}% · Discolour {record.discolour_grain ?? "—"}% · Moisture {record.moisture ?? "—"}%
                       </div>
                     ))}
                   </div>

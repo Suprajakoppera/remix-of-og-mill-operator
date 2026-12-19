@@ -4312,6 +4312,11 @@ export type Database = {
         Args: { p_storage_place_ids: string[] }
         Returns: boolean
       }
+      batch_history: { Args: { p_batch_id: string }; Returns: Json }
+      batch_history_stages: {
+        Args: { p_batch_id: string; p_depth?: number }
+        Returns: Json[]
+      }
       batch_process_seconds: {
         Args: { p_batch_id: string; p_depth?: number }
         Returns: {

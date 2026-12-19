@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { BatchHistory } from "@/components/batch-history";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -581,7 +582,7 @@ function PlantPage() {
     queryFn: async () =>
       (await supabase
         .from("process_cycle_history")
-        .select("physical_place_id, cycle_number, process_type, process_name, started_at, ended_at")
+        .select("physical_place_id, cycle_number, process_type, process_name, started_at, ended_at, lineage_key")
         .eq("process_type", "dryer")
         .order("cycle_number", { ascending: true })
         .order("started_at", { ascending: true })).data ?? [],
@@ -590,9 +591,19 @@ function PlantPage() {
 
   const dryerProcessDoneById = useMemo(() => {
     const histories = new Map<string, Map<string, number>>();
+    // Each dryer shows the runs of the batch it holds now, not of batches it held before.
+    const latestLineageByDryer = new Map<string, { key: string; at: number }>();
     (dryerProcessHistory ?? []).forEach((row: any) => {
       const dryerId = String(row.physical_place_id ?? "");
       if (!dryerId || !row.started_at) return;
+      const at = new Date(row.started_at).getTime();
+      const current = latestLineageByDryer.get(dryerId);
+      if (!current || at >= current.at) latestLineageByDryer.set(dryerId, { key: String(row.lineage_key ?? ""), at });
+    });
+    (dryerProcessHistory ?? []).forEach((row: any) => {
+      const dryerId = String(row.physical_place_id ?? "");
+      if (!dryerId || !row.started_at) return;
+      if (String(row.lineage_key ?? "") !== latestLineageByDryer.get(dryerId)?.key) return;
       const processName = row.process_name || "Dry";
       const key = `${row.cycle_number}:${row.process_type}:${processName}`;
       const end = row.ended_at ? new Date(row.ended_at).getTime() : Date.now();
@@ -1409,7 +1420,7 @@ function PlantPage() {
                 graphicHeight="h-[170px]"
                 graphicWidth="w-[110px]"
                 activity={derivedActivityStatus.status}
-                processDoneLabel={dryerProcessDoneById.get(String(dryer.id)) || ""}
+                processDoneLabel={Number(dryer.quantity || 0) > 0 ? dryerProcessDoneById.get(String(dryer.id)) || "" : ""}
                 total_run_time_seconds={cardRunTimeSeconds}
                 loadedAtProp={dryer.loaded_at}
                 loading_qty_qtl={dryer.loading_qty_qtl}
@@ -1574,6 +1585,7 @@ function PlantPage() {
                             <span className="text-muted-foreground">{t("Process Done")}:</span> {formatBatchProcessTimes(driedBatchInfo.id)}
                           </div>
                         )}
+                        <BatchHistory batchId={driedBatchInfo.id} showTotals={false} />
                         {driedBatchInfo.uniqueProcesses.length > 0 && (
                           <div>
                             <span className="text-muted-foreground">{t("Processes:")}</span> {driedBatchInfo.uniqueProcesses.map((p: string) => sentenceCaseProcess(normalizeProcess(p))).join(", ")}
@@ -2015,7 +2027,7 @@ function PlantPage() {
                 graphicHeight="h-[170px]"
                 graphicWidth="w-[110px]"
                 activity={derivedActivityStatus.status}
-                processDoneLabel={dryerProcessDoneById.get(String(dryer.id)) || ""}
+                processDoneLabel={Number(dryer.quantity || 0) > 0 ? dryerProcessDoneById.get(String(dryer.id)) || "" : ""}
                 total_run_time_seconds={cardRunTimeSeconds}
                 loadedAtProp={dryer.loaded_at}
                 loading_qty_qtl={dryer.loading_qty_qtl}
@@ -2136,6 +2148,7 @@ function PlantPage() {
                             <span className="text-muted-foreground">{t("Process Done")}:</span> {formatBatchProcessTimes(driedBatchInfo.id)}
                           </div>
                         )}
+                        <BatchHistory batchId={driedBatchInfo.id} showTotals={false} />
                         {driedBatchInfo.uniqueProcesses.length > 0 && (
                           <div>
                             <span className="text-muted-foreground">{t("Processes:")}</span> {driedBatchInfo.uniqueProcesses.map((p: string) => sentenceCaseProcess(normalizeProcess(p))).join(", ")}
@@ -5186,6 +5199,7 @@ function PlantPage() {
                           {formatBatchProcessTimes(batchId) && (
                             <div>{t("Process Done")}: {formatBatchProcessTimes(batchId)}</div>
                           )}
+                          <BatchHistory batchId={batchId} showTotals={false} />
                         </div>
 
                         {/* Source Plant Batches */}
@@ -5437,6 +5451,10 @@ function PlantPage() {
                                       ? "Godown silo"
                                       : "Cooker";
                                 const isSelected = targetIds.includes(String(dest.id));
+                                // The card describes what the destination holds now, not the batch about to be unloaded into it.
+                                const destInventory = Number(dest.quantity || 0) > 0
+                                  ? buildPaddyEntries(String(dest.id), issued ?? [], dryingEvents ?? [])
+                                  : [];
                                 return (
                                   <SiloCard
                                     key={`${category}-${dest.id}`}
@@ -5445,14 +5463,15 @@ function PlantPage() {
                                     type={destType}
                                     quantity={dest.quantity || 0}
                                     capacity={dest.capacity}
-                                    processes={batch.uniqueProcesses || []}
-                                    varieties={batch.uniqueVarieties || []}
+                                    processes={Number(dest.quantity || 0) > 0 && dest.loading_process ? [dest.loading_process] : []}
+                                    varieties={Number(dest.quantity || 0) > 0 && dest.loading_variety ? [dest.loading_variety] : []}
+                                    inventory={destInventory}
                                     isSelected={isSelected}
                                     onClick={() => {
                                       const nextTargetIds = isSelected
                                         ? (targetIds || []).filter((targetId: string) => targetId !== String(dest.id))
                                         : [...(targetIds || []), String(dest.id)];
-                                      const nextQuantities = buildDestinationQtyDefaults(currentBatchQty, nextTargetIds, destinations);
+                                      const nextQuantities = buildDestinationQtyDefaults(unloadSourceTotal > 0 ? Math.min(currentBatchQty, unloadSourceTotal) : currentBatchQty, nextTargetIds, destinations);
                                       setUnloadTargets((s) => ({ ...s, [batchId]: nextTargetIds }));
                                       setUnloadTargetQuantities((s) => ({ ...s, [batchId]: nextQuantities }));
                                       setUnloadErrors((s) => {
