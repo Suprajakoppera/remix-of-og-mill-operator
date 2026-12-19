@@ -1,4 +1,4 @@
-export type SiloType = "paddy" | "mill-paddy" | "dryer" | "cooker" | "rice" | "final-rice";
+export type SiloType = "paddy" | "mill-paddy" | "dryer" | "cooker" | "boiler" | "rice" | "final-rice";
 export type SiloStatus = "filling" | "holding" | "drying" | "cooking" | "discharging";
 
 export interface GraphicProps {
@@ -24,6 +24,7 @@ export const TYPE_LABEL: Record<SiloType, string> = {
   "mill-paddy": "Mill Paddy Silo",
   dryer: "Dryer",
   cooker: "Parboiling Cooker",
+  boiler: "Boiler",
   rice: "Rice Silo",
   "final-rice": "Final Rice Silo",
 };
@@ -33,6 +34,7 @@ export const GRAIN: Record<SiloType, { top: string; bottom: string }> = {
   "mill-paddy": { top: "var(--grain-paddy-light)", bottom: "var(--grain-paddy)" },
   dryer: { top: "var(--grain-hot-light)", bottom: "var(--grain-hot)" },
   cooker: { top: "var(--grain-hot-light)", bottom: "var(--grain-paddy)" },
+  boiler: { top: "var(--grain-paddy-light)", bottom: "var(--grain-paddy)" },
   rice: { top: "var(--grain-rice-light)", bottom: "var(--grain-rice)" },
   "final-rice": { top: "var(--grain-rice-light)", bottom: "var(--grain-rice)" },
 };

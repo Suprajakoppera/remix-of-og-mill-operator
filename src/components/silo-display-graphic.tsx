@@ -6,7 +6,7 @@ const TYPE_MAP: Record<string, SiloType> = {
   mill_paddy_silo: "mill-paddy",
   dryer: "dryer",
   cooker: "cooker",
-  boiler: "cooker",
+  boiler: "boiler",
   rice_silo: "rice",
   final_rice_silo: "final-rice",
 };

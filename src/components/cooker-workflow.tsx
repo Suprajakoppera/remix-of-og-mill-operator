@@ -730,7 +730,7 @@ function CookerCard({
               activity={cardActivity}
               recentActivityOverride={recentActivity}
               viewMode="graphics"
-              siloGraphicType="cooker"
+              siloGraphicType={equipment}
               graphicHeight="h-[170px]"
               graphicWidth="w-[110px]"
               total_run_time_seconds={displayOperation ? totalCookTimeSeconds : null}
@@ -2508,7 +2508,7 @@ export function CookerWorkflow({
                             }
                           }}
                           viewMode="graphics"
-                          siloGraphicType="cooker"
+                          siloGraphicType={equipment}
                           graphicHeight="h-[170px]"
                           graphicWidth="w-[100px]"
                           activity={
@@ -3837,8 +3837,8 @@ export function CookerWorkflow({
                                     siloGraphicType={
                                       destination.type === "godown_silos"
                                         ? "godown"
-                                        : destination.type === "cooker"
-                                          ? "cooker"
+                                        : destination.type === "cooker" || destination.type === "boiler"
+                                          ? destination.type
                                           : destination.type === "rice_silo"
                                             ? "rice_silo"
                                             : "paddy_silo"

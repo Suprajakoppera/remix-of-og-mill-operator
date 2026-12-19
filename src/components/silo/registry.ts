@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { BoilerGraphic } from "./graphics/BoilerGraphic";
 import { CookerGraphic } from "./graphics/CookerGraphic";
 import { DryerGraphic } from "./graphics/DryerGraphic";
 import { FinalRiceSiloGraphic } from "./graphics/FinalRiceSiloGraphic";
@@ -14,6 +15,7 @@ export const GRAPHIC_REGISTRY: Record<SiloType, UnitGraphic> = {
   "mill-paddy": MillPaddySiloGraphic,
   dryer: DryerGraphic,
   cooker: CookerGraphic,
+  boiler: BoilerGraphic,
   rice: RiceSiloGraphic,
   "final-rice": FinalRiceSiloGraphic,
 };
