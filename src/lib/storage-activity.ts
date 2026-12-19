@@ -8,6 +8,31 @@ export type StorageActivityRow = {
   unloading_qty?: number | string | null;
 };
 
+export type DryerActivityDisplayStatus = {
+  status: "Drying" | "Loading" | "Unloading" | "Holding" | "Empty";
+  color: string;
+};
+
+export function getDryerActivityDisplayStatus(input: {
+  isRunning: boolean;
+  activityStatus?: string | null;
+  hasActiveUnload: boolean;
+  hasCurrentBatch: boolean;
+  quantity: number | string | null | undefined;
+}): DryerActivityDisplayStatus {
+  if (input.isRunning) return { status: "Drying", color: "text-emerald-700" };
+
+  const activityStatus = String(input.activityStatus ?? "").trim().toLowerCase();
+  if (activityStatus === "loading") return { status: "Loading", color: "text-blue-700" };
+  if (activityStatus === "unloading" || input.hasActiveUnload) {
+    return { status: "Unloading", color: "text-orange-700" };
+  }
+  if (input.hasCurrentBatch && toStorageNumber(input.quantity) > 0) {
+    return { status: "Holding", color: "text-blue-700" };
+  }
+  return { status: "Empty", color: "text-slate-700" };
+}
+
 export function isStorageLocationHolding(
   activity?: string | null,
   dryingStatus?: string | null,

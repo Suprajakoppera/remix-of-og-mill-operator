@@ -1843,6 +1843,8 @@ export function CookerWorkflow({
       "cooker-source-paddy-silos",
       "cooker-unload-destinations",
       "cooker-unload-history",
+      "storage-cookers",
+      "storage-dryers",
       "storage-places",
       "storage-paddy-silos",
       "storage-paddy-silos-issue",

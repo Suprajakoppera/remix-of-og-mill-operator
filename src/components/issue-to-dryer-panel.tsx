@@ -514,6 +514,10 @@ export function IssueToDryerPanel() {
         queryClient.refetchQueries({ queryKey: ["issue-dryer-holding-entries"] }),
         queryClient.refetchQueries({ queryKey: ["issue-dryer-holding-sources"] }),
         queryClient.refetchQueries({ queryKey: ["issue-dryer-plant-batches"] }),
+        queryClient.refetchQueries({ queryKey: ["issue-dryer-silos"] }),
+        queryClient.refetchQueries({ queryKey: ["issue-dryer-dryers"] }),
+        queryClient.refetchQueries({ queryKey: ["storage-paddy-silos-issue"] }),
+        queryClient.refetchQueries({ queryKey: ["storage-dryers"] }),
       ]);
       queryClient.invalidateQueries({ queryKey: ["storage-places"] });
       queryClient.invalidateQueries({ queryKey: ["plant-batches"] });
@@ -540,7 +544,7 @@ export function IssueToDryerPanel() {
       if (error) throw error;
       // The holding stays open after the transfer: starting the dryer is what closes it.
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success(t("Transfer completed"));
       queryClient.invalidateQueries({ queryKey: ["issue-dryer-events"] });
       queryClient.invalidateQueries({ queryKey: ["issue-dryer-holding-entries"] });
@@ -552,6 +556,12 @@ export function IssueToDryerPanel() {
       queryClient.invalidateQueries({ queryKey: ["issue-dryer-dryers"] });
       queryClient.invalidateQueries({ queryKey: ["drying-events"] });
       queryClient.invalidateQueries({ queryKey: ["plant-batches"] });
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["issue-dryer-silos"] }),
+        queryClient.refetchQueries({ queryKey: ["issue-dryer-dryers"] }),
+        queryClient.refetchQueries({ queryKey: ["storage-paddy-silos-issue"] }),
+        queryClient.refetchQueries({ queryKey: ["storage-dryers"] }),
+      ]);
     },
     onError: (error: any) => toast.error(error.message || "Failed to complete transfer"),
   });

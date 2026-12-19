@@ -12,5 +12,6 @@ Open items from the GitHub import. Each waits on something only the owner can su
 
 Tested in the preview on 19 Dec 2026 with one load taken through dry → cook → dry again; drying and cooking times and analysis stayed with the batch at every step.
 
+- [ ] Verify Loading/Unloading on a live transfer — this remix has no open transfer or PB4 record to check.
 - [ ] Polishing, Mill and Production Output screens have not been taken through the same hands-on test.
 - [ ] Godown lots: unloading a dryer or cooker into the Godown (with a lot number) was not exercised in the test.

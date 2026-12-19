@@ -30,6 +30,7 @@ import { DryAnalysisDialog } from "@/components/dry-analysis-dialog";
 import { UnloadSiloAnalysisDialog } from "@/components/unload-silo-analysis-dialog";
 import { CookerWorkflow } from "@/components/cooker-workflow";
 import { IssueToDryerPanel } from "@/components/issue-to-dryer-panel";
+import { getDryerActivityDisplayStatus } from "@/lib/storage-activity";
 
 export const Route = createFileRoute("/_authenticated/plant")({
   head: () => ({ meta: [{ title: "Plant — Rice Mill Ops" }] }),
@@ -1367,31 +1368,15 @@ function PlantPage() {
       ...(directSessionMeta.variety ? [directSessionMeta.variety] : []),
     ].filter(Boolean)));
 
-    // Derive data-driven activity status
-    const derivedActivityStatus = (() => {
-      let status = "Empty";
-      let color = "text-slate-700";
-      
-      if (isRunning) {
-        status = "Drying";
-        color = "text-emerald-700";
-      } else if (currentDriedBatchId) {
-        // Check if there's an active unload batch
-        const hasActiveUnload = activeUnloadBatches.some(
-          (b) => String(b.driedBatchId) === String(currentDriedBatchId)
-        );
-        
-        if (hasActiveUnload) {
-          status = "Unloading";
-          color = "text-orange-700";
-        } else if (Number(dryer.quantity || 0) > 0) {
-          status = "Holding";
-          color = "text-blue-700";
-        }
-      }
-      
-      return { status, color };
-    })();
+    const derivedActivityStatus = getDryerActivityDisplayStatus({
+      isRunning,
+      activityStatus: dryer.activity_status,
+      hasActiveUnload: Boolean(currentDriedBatchId) && activeUnloadBatches.some(
+        (batch) => String(batch.driedBatchId) === String(currentDriedBatchId),
+      ),
+      hasCurrentBatch: Boolean(currentDriedBatchId),
+      quantity: dryer.quantity,
+    });
 
     return (
       <div className="relative h-[430px] w-full [perspective:1200px]">
@@ -1978,27 +1963,15 @@ function PlantPage() {
 
     // Calculate data-driven activity status (derived from actual state, not UI clicks)
     const driedBatchId = driedBatchInfo?.id;
-    const derivedActivityStatus = (() => {
-      let status = "Empty";
-      let color = "text-slate-700";
-      
-      if (isRunning) {
-        status = "Drying";
-        color = "text-emerald-700";
-      } else if (driedBatchId) {
-        // Check if batch has active unload (transfer pending)
-        const hasActiveUnload = activeUnloadBatches.some(b => String(b.driedBatchId) === String(driedBatchId));
-        if (hasActiveUnload) {
-          status = "Unloading";
-          color = "text-orange-700";
-        } else if (Number(dryer.quantity || 0) > 0) {
-          status = "Holding";
-          color = "text-blue-700";
-        }
-      }
-      
-      return { status, color };
-    })();
+    const derivedActivityStatus = getDryerActivityDisplayStatus({
+      isRunning,
+      activityStatus: dryer.activity_status,
+      hasActiveUnload: Boolean(driedBatchId) && activeUnloadBatches.some(
+        (batch) => String(batch.driedBatchId) === String(driedBatchId),
+      ),
+      hasCurrentBatch: Boolean(driedBatchId),
+      quantity: dryer.quantity,
+    });
 
     return (
       <div className="relative h-[430px] w-full [perspective:1200px]">
