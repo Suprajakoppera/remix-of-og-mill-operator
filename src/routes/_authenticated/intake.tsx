@@ -196,6 +196,27 @@ function Intake() {
       }),
     );
   };
+  /** The truck owner is also the paddy owner: copy name and phone across in one tap. */
+  const copyTruckOwnerToOwner = (id: string) => {
+    setIssueBoxes((boxes) =>
+      boxes.map((box) => {
+        if (box.id !== id) return box;
+        const name = (box.truck_owner_name || "").trim();
+        if (!name) return box;
+        const match = (parties ?? []).find(
+          (p: any) =>
+            p.party_category !== "government" &&
+            (p.name || "").trim().toLowerCase() === name.toLowerCase(),
+        );
+        return {
+          ...box,
+          owner_name: match?.name || name,
+          owner_party_id: match?.id || "",
+          owner_contact_no: box.truck_owner_number || match?.phone || "",
+        };
+      }),
+    );
+  };
   const addIssueBox = () => setIssueBoxes((boxes) => [...boxes, createIssueBox()]);
   const removeIssueBox = (id: string) =>
     setIssueBoxes((boxes) => {
@@ -1342,7 +1363,7 @@ function Intake() {
                         </div>
                       </div>
 
-                      <div className="grid sm:grid-cols-3 gap-2">
+                      <div className="grid items-end sm:grid-cols-3 gap-2">
                         <div className="space-y-1">
                           <Label>{t("Owner Type")}</Label>
                           <Select
@@ -1361,7 +1382,31 @@ function Intake() {
                         {box.owner_type !== "government" && (
                           <>
                             <div className="space-y-1 relative">
-                              <Label>{t("Owner Party")}</Label>
+                              <div className="flex min-h-7 items-center justify-between gap-2">
+                                <Label>{t("Owner Party")}</Label>
+                                {(() => {
+                                  const truckOwner = (box.truck_owner_name || "").trim();
+                                  const same =
+                                    !!truckOwner &&
+                                    truckOwner.toLowerCase() ===
+                                      (box.owner_name || "").trim().toLowerCase();
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={!truckOwner}
+                                      aria-pressed={same}
+                                      onClick={() => copyTruckOwnerToOwner(box.id)}
+                                      className={`h-7 shrink-0 rounded-full border px-2.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                                        same
+                                          ? "border-emerald-500 bg-emerald-100 text-emerald-900"
+                                          : "border-border bg-background hover:bg-muted"
+                                      }`}
+                                    >
+                                      {t("Same as Truck Owner")}
+                                    </button>
+                                  );
+                                })()}
+                              </div>
                               <Input
                                 value={box.owner_name}
                                 onChange={(e) => applyOwnerNameToBox(box.id, e.target.value)}
