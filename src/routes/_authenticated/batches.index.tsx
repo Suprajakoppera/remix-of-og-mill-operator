@@ -44,6 +44,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useRoles, useSession, useTabPermissions } from "@/lib/auth";
 import { useLanguage } from "@/lib/language";
 import { ISSUE_TO_PRODUCTION_PERMISSION } from "@/lib/tab-access";
+import { getBatchStatusMeta } from "@/lib/batch-status";
 
 export const Route = createFileRoute("/_authenticated/batches/")({ component: Page });
 
@@ -94,7 +95,7 @@ function Page() {
       (
         await supabase
           .from("paddy_batches")
-          .select("*, paddy_intakes(deduction_qtl, lot_number, unload_completed_at)")
+          .select("*, paddy_intakes(deduction_qtl, lot_number, unload_started_at, unload_completed_at)")
           .order("created_at", { ascending: false })
       ).data ?? [],
   });
@@ -104,11 +105,6 @@ function Page() {
       ? (b.paddy_intakes.find((i: any) => (i?.lot_number || "").trim()) ?? null)
       : null;
     return (matchingIntake?.lot_number || "").trim();
-  };
-
-  const getBatchUnloadCompleted = (b: any) => {
-    const intakes = Array.isArray(b.paddy_intakes) ? b.paddy_intakes : [];
-    return intakes.some((intake: any) => !!intake?.unload_completed_at);
   };
 
   const getBatchDeduction = (b: any) => {
@@ -302,42 +298,6 @@ function Page() {
   };
 
   const aggregateSelected = Number(issueQty || 0);
-
-  const getBatchStatusMeta = (batch: any) => {
-    const status = String(batch?.status || "").toLowerCase();
-    const remaining = Number(batch?.remaining_qtl ?? 0);
-    const total = Number(batch?.net_quantity_qtl ?? 0);
-    const storageChoice = String(batch?.storage_choice || "").toLowerCase();
-    const unloadCompleted = getBatchUnloadCompleted(batch);
-
-    if (status === "drying" || storageChoice === "drying") {
-      return { label: "Drying", tone: "bg-warning/20 text-warning-foreground" };
-    }
-    if (status === "in_production") {
-      return {
-        label: remaining > 0 ? "Unloading" : "Completed",
-        tone: "bg-accent/20 text-accent-foreground",
-      };
-    }
-    if (status === "consumed" || status === "used" || (total > 0 && remaining <= 0)) {
-      return { label: "Completed", tone: "bg-muted text-muted-foreground" };
-    }
-    if (status === "available" && unloadCompleted) {
-      return {
-        label: "Unloading Completed",
-        tone: "bg-emerald-100 text-emerald-800 border border-emerald-200",
-      };
-    }
-    if (
-      status === "available" ||
-      remaining > 0 ||
-      status === "pending" ||
-      status === "unloading_pending"
-    ) {
-      return { label: "Unloading Pending", tone: "bg-destructive/15 text-destructive" };
-    }
-    return { label: "Completed", tone: "bg-muted text-muted-foreground" };
-  };
 
   const statusTone: Record<string, string> = {
     unloading_pending: "bg-success/15 text-success",

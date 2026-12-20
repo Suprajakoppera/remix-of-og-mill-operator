@@ -36,6 +36,7 @@ import {
   Circle,
   ShoppingBag,
 } from "lucide-react";
+import { getBatchStatusMeta } from "@/lib/batch-status";
 
 export const Route = createFileRoute("/_authenticated/batches/$batchId")({
   component: BatchDetail,
@@ -68,44 +69,6 @@ const ACTION_ICON: Record<string, any> = {
   output_recorded: Factory,
   sale_recorded: ShoppingBag,
 };
-
-function getBatchStatusMeta(batch: any) {
-  const status = String(batch?.status || "").toLowerCase();
-  const remaining = Number(batch?.remaining_qtl ?? 0);
-  const total = Number(batch?.net_quantity_qtl ?? 0);
-  const storageChoice = String(batch?.storage_choice || "").toLowerCase();
-  const unloadCompleted = Array.isArray(batch?.paddy_intakes)
-    ? batch.paddy_intakes.some((intake: any) => !!intake?.unload_completed_at)
-    : false;
-
-  if (status === "drying" || storageChoice === "drying") {
-    return { label: "Drying", tone: "bg-warning/20 text-warning-foreground" };
-  }
-  if (status === "in_production") {
-    return {
-      label: remaining > 0 ? "Unloading" : "Completed",
-      tone: "bg-accent/20 text-accent-foreground",
-    };
-  }
-  if (status === "consumed" || status === "used" || (total > 0 && remaining <= 0)) {
-    return { label: "Completed", tone: "bg-muted text-muted-foreground" };
-  }
-  if (status === "available" && unloadCompleted) {
-    return {
-      label: "Unloading Completed",
-      tone: "bg-emerald-100 text-emerald-800 border border-emerald-200",
-    };
-  }
-  if (
-    status === "available" ||
-    remaining > 0 ||
-    status === "pending" ||
-    status === "unloading_pending"
-  ) {
-    return { label: "Unloading Pending", tone: "bg-success/15 text-success" };
-  }
-  return { label: "Completed", tone: "bg-muted text-muted-foreground" };
-}
 
 function DetailGrid({ rows }: { rows: Array<[string, any]> }) {
   const { t } = useLanguage();
@@ -560,8 +523,11 @@ function BatchDetail() {
           (
             <span className="flex items-center gap-3">
               <span className="font-mono text-primary">{batch.batch_number}</span>
-              <Badge variant="secondary" className={getBatchStatusMeta(batch).tone}>
-                {getBatchStatusMeta(batch).label}
+              <Badge
+                variant="secondary"
+                className={getBatchStatusMeta({ ...batch, paddy_intakes: intakes ?? [] }).tone}
+              >
+                {getBatchStatusMeta({ ...batch, paddy_intakes: intakes ?? [] }).label}
               </Badge>
             </span>
           ) as any
