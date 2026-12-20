@@ -41,7 +41,9 @@ import { isStorageLocationHolding } from "@/lib/storage-activity";
 import { GodownPhotoInput } from "@/components/godown-photo-input";
 import { StorageActivityCard } from "@/components/storage-activity-card";
 import { buildPaddyEntries } from "@/lib/inventory";
-import { PercentChips } from "@/components/percent-chips";
+import { PercentChips, TextChips } from "@/components/percent-chips";
+import { sameBadgeText } from "@/lib/badge-presets";
+import { useBadgePresets } from "@/lib/use-badge-presets";
 import { canonicalVariety, distinctVarieties, suggestVarieties } from "@/lib/variety-suggestions";
 
 const intakeProcessOptions = [
@@ -251,6 +253,7 @@ function Intake() {
     loadDraft(COMPLETE_DRAFT_KEY, completeDefaultForm),
   );
   const [bagSizeInputOpen, setBagSizeInputOpen] = useState(false);
+  const badgePresets = useBadgePresets();
 
   const { data: previousBagSizes = [] } = useQuery({
     queryKey: ["bag-sizes"],
@@ -1519,7 +1522,7 @@ function Intake() {
                           <div className="flex min-h-7 items-center justify-between gap-2">
                             <Label>{t("Moisture %")}</Label>
                             <PercentChips
-                              options={[14, 15, 16, 17]}
+                              options={badgePresets.moisture_pct}
                               value={box.moisture}
                               onPick={(v) => updateIssueBox(box.id, { moisture: v })}
                             />
@@ -1535,7 +1538,7 @@ function Intake() {
                           <div className="flex min-h-7 items-center justify-between gap-2">
                             <Label>{t("Deduction %")}</Label>
                             <PercentChips
-                              options={[0, 1, 2, 3]}
+                              options={badgePresets.deduction_pct}
                               value={box.deduction_pct}
                               onPick={(v) => updateIssueBox(box.id, { deduction_pct: v })}
                             />
@@ -1976,7 +1979,17 @@ function Intake() {
                                 />
                               </div>
                               <div className="space-y-2">
-                                <Label>{t("Bag Size")}</Label>
+                                <div className="flex min-h-7 items-center justify-between gap-2">
+                                  <Label className="shrink-0 whitespace-nowrap">{t("Bag Size")}</Label>
+                                  <TextChips
+                                    options={badgePresets.bag_size}
+                                    isActive={(size) => sameBadgeText(completeForm.bag_size, size)}
+                                    onPick={(size) => {
+                                      setCompleteForm({ ...completeForm, bag_size: size });
+                                      setBagSizeInputOpen(false);
+                                    }}
+                                  />
+                                </div>
                                 <div className="relative">
                                   <Input
                                     value={completeForm.bag_size}

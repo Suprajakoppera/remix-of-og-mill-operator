@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Truck, Package, ShoppingCart, Factory, Boxes,
   Send, IndianRupee, Wallet, Landmark, Receipt, FileBarChart,
   Building2, Users, UserCog, LogOut, Wheat, ChevronRight, BellRing,
-  Warehouse, UserCheck,
+  Warehouse, UserCheck, Settings,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -15,7 +15,7 @@ import { supabase } from "@/lib/db";
 import type { AppRole } from "@/lib/auth";
 import { ROLE_LABELS } from "@/lib/format";
 import { usePendingCounts } from "@/lib/pending-counts";
-import type { AppTabPath } from "@/lib/tab-access";
+import { OWNER_ONLY_TAB_PATHS, type AppTabPath } from "@/lib/tab-access";
 import { useLanguage } from "@/lib/language";
 
 type Item = { title: string; to: string; icon: any; external?: boolean };
@@ -61,6 +61,7 @@ const groups: Group[] = [
     { title: "Users & Roles", to: "/users", icon: UserCog },
     { title: "Attendance", to: "/attendance", icon: UserCheck },
     { title: "Storage", to: "/storage", icon: Building2 },
+    { title: "Settings", to: "/settings", icon: Settings },
   ]},
 ];
 
@@ -112,7 +113,7 @@ export function AppSidebar({
         {groups.map((g) => {
           const visible = g.items.filter((it) => {
             if (!allowedTabSet.has(it.to)) return false;
-            if (g.label === "Admin") return isOwner;
+            if (OWNER_ONLY_TAB_PATHS.includes(it.to as AppTabPath)) return isOwner;
             return true;
           });
           if (visible.length === 0) return null;

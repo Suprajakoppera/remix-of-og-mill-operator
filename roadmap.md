@@ -29,3 +29,9 @@ Cookers only steam; boilers boil. Boilers reuse the cooker steps (Issue to Boile
 Tab bars scroll sideways on a phone and cards keep their size on VIEW BATCH (checked at phone width on every screen, 20 Dec 2026).
 
 - [ ] Other phone layout problems the owner has noticed — waits on screenshots or the screen names.
+
+## Quick badges and Settings
+
+Badges for Moisture %, Deduction %, Bag Size and the +quantity steps are edited in the Settings tab (up to 4 each, or none). Settings can be given to any user.
+
+- [ ] Telugu wording for the Settings screen and the new badge labels.

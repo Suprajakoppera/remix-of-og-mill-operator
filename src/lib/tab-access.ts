@@ -48,6 +48,8 @@ export const APP_TAB_OPTIONS = [
   { path: "/users", label: "Users & Roles", group: "Admin", ownerOnly: true },
   { path: "/attendance", label: "Attendance", group: "Admin", ownerOnly: true },
   { path: "/storage", label: "Storage", group: "Admin", ownerOnly: true },
+  // Ticked by default for Owners only, but the Owner can give it to anyone.
+  { path: "/settings", label: "Settings", group: "Admin", roles: ["owner"] },
 ] as const;
 
 export type AppTabPath = (typeof APP_TAB_OPTIONS)[number]["path"];

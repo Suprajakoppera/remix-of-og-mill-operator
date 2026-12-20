@@ -1,3 +1,32 @@
+function ChipRow({
+  chips,
+  onPick,
+}: {
+  chips: Array<{ label: string; value: string; active: boolean }>;
+  onPick: (next: string) => void;
+}) {
+  if (chips.length === 0) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap justify-end gap-1">
+      {chips.map((chip) => (
+        <button
+          key={chip.value}
+          type="button"
+          aria-pressed={chip.active}
+          onClick={() => onPick(chip.value)}
+          className={`h-7 min-w-9 whitespace-nowrap rounded-full border px-2 text-xs font-semibold transition-colors ${
+            chip.active
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-background text-foreground hover:bg-muted"
+          }`}
+        >
+          {chip.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Small one-tap percentage shortcuts that sit beside a field label; the field stays typeable. */
 export function PercentChips({
   options,
@@ -10,25 +39,31 @@ export function PercentChips({
 }) {
   const current = value === "" || value == null ? null : Number(value);
   return (
-    <div className="flex shrink-0 gap-1">
-      {options.map((option) => {
-        const active = current === option;
-        return (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onPick(String(option))}
-            className={`h-7 min-w-9 rounded-full border px-2 text-xs font-semibold transition-colors ${
-              active
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-background text-foreground hover:bg-muted"
-            }`}
-          >
-            {option}%
-          </button>
-        );
-      })}
-    </div>
+    <ChipRow
+      onPick={onPick}
+      chips={options.map((option) => ({
+        label: `${option}%`,
+        value: String(option),
+        active: current === option,
+      }))}
+    />
+  );
+}
+
+/** One-tap text shortcuts (such as bag sizes) beside a field label. */
+export function TextChips({
+  options,
+  isActive,
+  onPick,
+}: {
+  options: string[];
+  isActive: (option: string) => boolean;
+  onPick: (next: string) => void;
+}) {
+  return (
+    <ChipRow
+      onPick={onPick}
+      chips={options.map((option) => ({ label: option, value: option, active: isActive(option) }))}
+    />
   );
 }

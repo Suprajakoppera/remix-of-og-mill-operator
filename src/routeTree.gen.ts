@@ -33,6 +33,7 @@ import { Route as AuthenticatedProcurementRouteImport } from './routes/_authenti
 import { Route as AuthenticatedProductionRouteImport } from './routes/_authenticated/production'
 import { Route as AuthenticatedProductionOutputRouteImport } from './routes/_authenticated/production-output'
 import { Route as AuthenticatedSalesRouteImport } from './routes/_authenticated/sales'
+import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedSilosRouteImport } from './routes/_authenticated/silos'
 import { Route as AuthenticatedStorageRouteImport } from './routes/_authenticated/storage'
 import { Route as AuthenticatedSupplierPaymentsRouteImport } from './routes/_authenticated/supplier-payments'
@@ -175,6 +176,11 @@ const AuthenticatedSalesRoute = AuthenticatedSalesRouteImport.update({
   path: '/sales',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedSilosRoute = AuthenticatedSilosRouteImport.update({
   id: '/silos',
   path: '/silos',
@@ -284,6 +290,7 @@ export interface FileRoutesByFullPath {
   '/production': typeof AuthenticatedProductionRoute
   '/production-output': typeof AuthenticatedProductionOutputRoute
   '/sales': typeof AuthenticatedSalesRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/silos': typeof AuthenticatedSilosRoute
   '/storage': typeof AuthenticatedStorageRoute
   '/supplier-payments': typeof AuthenticatedSupplierPaymentsRoute
@@ -324,6 +331,7 @@ export interface FileRoutesByTo {
   '/production': typeof AuthenticatedProductionRoute
   '/production-output': typeof AuthenticatedProductionOutputRoute
   '/sales': typeof AuthenticatedSalesRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/silos': typeof AuthenticatedSilosRoute
   '/storage': typeof AuthenticatedStorageRoute
   '/supplier-payments': typeof AuthenticatedSupplierPaymentsRoute
@@ -366,6 +374,7 @@ export interface FileRoutesById {
   '/_authenticated/production': typeof AuthenticatedProductionRoute
   '/_authenticated/production-output': typeof AuthenticatedProductionOutputRoute
   '/_authenticated/sales': typeof AuthenticatedSalesRoute
+  '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/silos': typeof AuthenticatedSilosRoute
   '/_authenticated/storage': typeof AuthenticatedStorageRoute
   '/_authenticated/supplier-payments': typeof AuthenticatedSupplierPaymentsRoute
@@ -408,6 +417,7 @@ export interface FileRouteTypes {
     | '/production'
     | '/production-output'
     | '/sales'
+    | '/settings'
     | '/silos'
     | '/storage'
     | '/supplier-payments'
@@ -448,6 +458,7 @@ export interface FileRouteTypes {
     | '/production'
     | '/production-output'
     | '/sales'
+    | '/settings'
     | '/silos'
     | '/storage'
     | '/supplier-payments'
@@ -489,6 +500,7 @@ export interface FileRouteTypes {
     | '/_authenticated/production'
     | '/_authenticated/production-output'
     | '/_authenticated/sales'
+    | '/_authenticated/settings'
     | '/_authenticated/silos'
     | '/_authenticated/storage'
     | '/_authenticated/supplier-payments'
@@ -684,6 +696,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSalesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/settings': {
+      id: '/_authenticated/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AuthenticatedSettingsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/silos': {
       id: '/_authenticated/silos'
       path: '/silos'
@@ -814,6 +833,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedProductionRoute: typeof AuthenticatedProductionRoute
   AuthenticatedProductionOutputRoute: typeof AuthenticatedProductionOutputRoute
   AuthenticatedSalesRoute: typeof AuthenticatedSalesRoute
+  AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedSilosRoute: typeof AuthenticatedSilosRoute
   AuthenticatedStorageRoute: typeof AuthenticatedStorageRoute
   AuthenticatedSupplierPaymentsRoute: typeof AuthenticatedSupplierPaymentsRoute
@@ -851,6 +871,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedProductionRoute: AuthenticatedProductionRoute,
   AuthenticatedProductionOutputRoute: AuthenticatedProductionOutputRoute,
   AuthenticatedSalesRoute: AuthenticatedSalesRoute,
+  AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedSilosRoute: AuthenticatedSilosRoute,
   AuthenticatedStorageRoute: AuthenticatedStorageRoute,
   AuthenticatedSupplierPaymentsRoute: AuthenticatedSupplierPaymentsRoute,

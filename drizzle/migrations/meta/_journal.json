@@ -1,5 +1,13 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797781446609,
+      "tag": "0000_badge_presets_and_settings_tab",
+      "breakpoints": true
+    }
+  ]
 }

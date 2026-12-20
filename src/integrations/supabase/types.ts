@@ -191,6 +191,28 @@ export type Database = {
           },
         ]
       }
+      badge_presets: {
+        Row: {
+          items: NonNullable<Json>
+          preset_key: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          items?: NonNullable<Json>
+          preset_key: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          items?: NonNullable<Json>
+          preset_key?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       batch_audit_log: {
         Row: {
           action: string

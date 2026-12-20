@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/language";
 import { addQuantity, roundQuantity } from "@/lib/quick-fill";
+import { useBadgePresets } from "@/lib/use-badge-presets";
 
 export type QuickFill = { label: string; value: number };
 
@@ -17,6 +18,7 @@ export function QuickFillChips({
   fills?: QuickFill[];
 }) {
   const { t } = useLanguage();
+  const steps = useBadgePresets().quantity_step;
   const current = Number(value) || 0;
   const chip = "h-10 px-3 text-sm sm:h-8 sm:text-xs";
   return (
@@ -33,7 +35,7 @@ export function QuickFillChips({
           {fill.label}
         </Button>
       ))}
-      {[10, 50].map((step) => (
+      {steps.map((step) => (
         <Button
           key={step}
           type="button"
