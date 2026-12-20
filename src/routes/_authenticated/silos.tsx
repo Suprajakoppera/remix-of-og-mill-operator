@@ -3172,7 +3172,9 @@ function Page() {
                           const cardActivity =
                             isCookerLikeType(silo.type)
                               ? currentCookerOperation?.status === "cooking"
-                                ? "Cooking"
+                                ? silo.type === "boiler"
+                                  ? "Boiling"
+                                  : "Cooking"
                                 : currentCookerOperation?.status === "issued" &&
                                     !currentCookerOperation.transfer_completed_at
                                   ? "Loading"

@@ -258,6 +258,7 @@ export function SiloCard({
     const isLoading = phase === "loading";
     const isUnloading = phase === "unloading";
     const isDrying = phase === "drying";
+    const isBoiling = phase === "boiling";
     const isCooking = phase === "cooking";
     const isCurrentMovementEvent =
       recentActivity?.eventType === "loading_started" ||
@@ -324,6 +325,7 @@ export function SiloCard({
         .join(" • ");
     }
     if (isDrying) return `Drying • Total Dry Time: ${formatDuration(liveRuntimeSeconds)}`;
+    if (isBoiling) return `Boiling • Total Boil Time: ${formatDuration(liveRuntimeSeconds)}`;
     if (isCooking) return `Cooking • Total Cook Time: ${formatDuration(liveRuntimeSeconds)}`;
     return "Holding";
   }, [
@@ -403,7 +405,7 @@ export function SiloCard({
   useEffect(() => {
     setLiveRuntimeSeconds(total_run_time_seconds);
     if (
-      !["drying", "cooking"].includes(String(activity).toLowerCase()) ||
+      !["drying", "cooking", "boiling"].includes(String(activity).toLowerCase()) ||
       total_run_time_seconds == null
     )
       return;

@@ -759,24 +759,28 @@ function CookerCard({
                   <span className="text-muted-foreground">{w("Total Cook Time:")}</span>{" "}
                   {displayOperation ? formatDurationSeconds(totalCookTimeSeconds) : "—"}
                 </div>
-                <div>
-                  <span className="text-muted-foreground">Steam Time:</span>{" "}
-                  {displayOperation
-                    ? duration(
-                        "1970-01-01T00:00:00.000Z",
-                        new Date(steamRuntimeSeconds * 1000).toISOString(),
-                      )
-                    : "—"}
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Boil Time:</span>{" "}
-                  {displayOperation
-                    ? duration(
-                        "1970-01-01T00:00:00.000Z",
-                        new Date(boiledRuntimeSeconds * 1000).toISOString(),
-                      )
-                    : "—"}
-                </div>
+                {equipment !== "boiler" && (
+                  <div>
+                    <span className="text-muted-foreground">Steam Time:</span>{" "}
+                    {displayOperation
+                      ? duration(
+                          "1970-01-01T00:00:00.000Z",
+                          new Date(steamRuntimeSeconds * 1000).toISOString(),
+                        )
+                      : "—"}
+                  </div>
+                )}
+                {(equipment === "boiler" || boiledRuntimeSeconds > 0) && (
+                  <div>
+                    <span className="text-muted-foreground">Boil Time:</span>{" "}
+                    {displayOperation
+                      ? duration(
+                          "1970-01-01T00:00:00.000Z",
+                          new Date(boiledRuntimeSeconds * 1000).toISOString(),
+                        )
+                      : "—"}
+                  </div>
+                )}
               </div>
             </div>
             <div className="mt-auto flex gap-2">
@@ -861,12 +865,12 @@ function CookerCard({
         >
           <div className="flex h-full flex-col">
             <div className="text-center text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Cooker Operation
+              {w("Cooker Operation")}
             </div>
             {displayOperation ? (
               <div className="mt-2 flex flex-1 flex-col space-y-3 overflow-y-auto pr-1 text-sm">
                 <div className="text-center text-[11px] font-semibold uppercase tracking-wide text-foreground">
-                  COOKING BATCH {cookingBatchNumber ?? "—"}
+                  {w("COOKING BATCH")} {cookingBatchNumber ?? "—"}
                 </div>
                 <div
                   className="min-h-0 max-h-[180px] flex-none space-y-2 overflow-y-auto rounded-md border border-slate-200 bg-slate-50 p-2 text-[11px]"
@@ -947,7 +951,7 @@ function CookerCard({
                 >
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      COOKER BATCH ANALYSIS
+                      {w("COOKER BATCH ANALYSIS")}
                     </div>
                     {(displayBatch?.id || currentOperation?.id) && (
                       <Button
@@ -1039,7 +1043,7 @@ function CookerCard({
                     style={{ order: 2 }}
                   >
                     <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      COOKER RUN HISTORY
+                      {w("COOKER RUN HISTORY")}
                     </div>
                     <div className="mt-2 space-y-2">
                       {cookerRunHistory.map((operation: any, index: number) => (
@@ -1087,7 +1091,7 @@ function CookerCard({
                   setFlipped(false);
                 }}
               >
-                BACK TO COOKER
+                {w("BACK TO COOKER")}
               </Button>
             </div>
           </div>
@@ -1194,7 +1198,7 @@ function CookerCard({
                 void callOperation("start_cooking", hours * 3600 + minutes * 60 + seconds);
               }}
             >
-              START COOKER
+              {w("START COOKER")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3101,7 +3105,7 @@ export function CookerWorkflow({
                                     {w("To Cookers")}
                                   </div>
                                   <Badge variant="outline" className="mb-1">
-                                    Cooker
+                                    {w("Cooker")}
                                   </Badge>
                                   <div className="font-medium">{cooker?.name || w("Cooker")}</div>
                                   <div className="text-muted-foreground">
@@ -3190,7 +3194,7 @@ export function CookerWorkflow({
                                   <div className="mb-2 space-y-1 text-xs text-muted-foreground">
                                     {cookerRunHistory.map((run: any, index: number) => (
                                       <div key={run.id || index}>
-                                        Cook {index + 1}:{" "}
+                                        {w("Cook")} {index + 1}:{" "}
                                         {run.started_at
                                           ? new Date(run.started_at).toLocaleString(getIntlLocale())
                                           : "—"}
@@ -3484,7 +3488,7 @@ export function CookerWorkflow({
                             <div>
                               <div className="mb-2 text-xs text-muted-foreground">{w("To Cookers")}</div>
                               <Badge variant="outline" className="mb-1">
-                                Cooker
+                                {w("Cooker")}
                               </Badge>
                               <div className="font-medium">{cooker?.name || w("Cooker")}</div>
                               <div className="text-muted-foreground">{qtl(operation.quantity)}</div>
@@ -3501,7 +3505,7 @@ export function CookerWorkflow({
                                 {cookerRunHistory.map((run: any, index: number) => (
                                   <div key={run.id || index}>
                                     <div className="font-medium text-slate-700">
-                                      Cook {index + 1}
+                                      {w("Cook")} {index + 1}
                                     </div>
                                     <div>
                                       Started:{" "}
@@ -3598,7 +3602,7 @@ export function CookerWorkflow({
                             </div>
                             <div>Variety: {entry.cooked_plant_batches?.variety || ""}</div>
                             <div>
-                              Cooker:{" "}
+                              {w("Cooker:")}{" "}
                               {cookers.find(
                                 (item: any) => String(item.id) === String(entry.cooker_id),
                               )?.name || ""}
@@ -4202,7 +4206,7 @@ export function CookerWorkflow({
                       {unloadHistory.length > 0 && (
                         <div className="rounded-md border border-border bg-slate-50 p-3 text-sm">
                           <div className="font-semibold uppercase tracking-wide text-muted-foreground">
-                            Cooker Transfer History
+                            {w("Cooker Transfer History")}
                           </div>
                           <div className="mt-2 space-y-1">
                             {unloadHistory.slice(0, 5).map((entry: any) => (
