@@ -2816,31 +2816,6 @@ function Page() {
         description={t("Live silo inventory derived from production transactions and movement events.")}
       />
 
-      <div className="sm:hidden mb-4">
-        <div className="rounded-2xl border border-border bg-muted/30 p-3 shadow-sm">
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
-            {t("Silo type")}</div>
-          <Select
-            value={activeTab}
-            onValueChange={(value) => {
-              setActiveTab(value as typeof activeTab);
-              setSelectedSiloId(null);
-            }}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder={t("Select silo type")} />
-            </SelectTrigger>
-            <SelectContent>
-              {SILO_TYPES.map((type) => (
-                <SelectItem key={type.key} value={type.key}>
-                  {type.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
       <div className="flex justify-end mb-4">
         <Button
           type="button"
@@ -2950,7 +2925,7 @@ function Page() {
 
       {/* Traceability and AI controls are now per-tab; hidden by default. */}
 
-      <Card className="p-6">
+      <Card className="p-3 sm:p-6">
         <Tabs
           value={activeTab}
           onValueChange={(value) => {
@@ -2959,12 +2934,9 @@ function Page() {
           }}
           className="w-full"
         >
-          <TabsList
-            className="grid w-full grid-cols-2 sm:grid-cols-7 md:grid-cols-7 lg:grid-cols-7 gap-2"
-            style={{ gridTemplateColumns: `repeat(${SILO_TYPES.length}, minmax(0,1fr))` }}
-          >
+          <TabsList className="flex w-full justify-start gap-1 lg:justify-between">
             {SILO_TYPES.map((type) => (
-              <TabsTrigger key={type.key} value={type.key}>
+              <TabsTrigger key={type.key} value={type.key} className="lg:flex-1">
                 {type.label}
               </TabsTrigger>
             ))}

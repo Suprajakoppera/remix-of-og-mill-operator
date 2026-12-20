@@ -23,3 +23,9 @@ Cookers only steam; boilers boil. Boilers reuse the cooker steps (Issue to Boile
 - [ ] Add the boilers in Storage (type "Boiler") — the owner chose to create them.
 - [ ] Take one load through Issue to Boiler → BOILER → Unload to Silo once a boiler exists; not exercised yet.
 - [ ] Unloading a dryer or a cooker straight into a boiler (without a silo in between) is not offered yet.
+
+## Phone layout
+
+Tab bars scroll sideways on a phone and cards keep their size on VIEW BATCH (checked at phone width on every screen, 20 Dec 2026).
+
+- [ ] Other phone layout problems the owner has noticed — waits on screenshots or the screen names.

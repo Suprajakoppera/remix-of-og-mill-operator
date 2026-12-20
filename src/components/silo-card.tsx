@@ -436,10 +436,11 @@ export function SiloCard({
       getStatusTone({ activity, dryingStatus: drying_status, quantity, placeType: siloGraphicType })
     ];
 
-  if (flipped) {
-    return (
+  // The batch details sit on top of the card front, so the card keeps its size
+  // when VIEW BATCH is tapped; longer details scroll inside it.
+  const backFace = flipped ? (
       <Card
-        className="relative max-h-full min-h-[220px] cursor-pointer overflow-y-auto border border-primary bg-white p-3"
+        className="absolute inset-0 z-20 cursor-default overflow-y-auto border border-primary bg-white p-3 opacity-100"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2">
@@ -493,14 +494,13 @@ export function SiloCard({
           )}
         </div>
       </Card>
-    );
-  }
+  ) : null;
 
   if (viewMode === "boxes") {
     return (
       <Card
         className={`relative p-3 transition hover:shadow-lg cursor-pointer ${
-          !canSelect ? "opacity-70" : ""
+          !canSelect && !flipped ? "opacity-70" : ""
         } ${isSelected ? "border-2 border-primary bg-primary/10" : toneClass}`}
         onClick={canSelect ? onClick : undefined}
         aria-disabled={!canSelect}
@@ -586,6 +586,7 @@ export function SiloCard({
         >
           {t("VIEW BATCH")}
         </Button>
+        {backFace}
       </Card>
     );
   }
@@ -593,7 +594,7 @@ export function SiloCard({
   return (
     <Card
       className={`relative p-0.5 transition hover:shadow-lg cursor-pointer ${
-        !canSelect ? "opacity-70" : ""
+        !canSelect && !flipped ? "opacity-70" : ""
       } ${isSelected ? "border-2 border-primary bg-primary/10" : toneClass}`}
       onClick={canSelect ? onClick : undefined}
       aria-disabled={!canSelect}
@@ -692,6 +693,7 @@ export function SiloCard({
           </Button>
         </div>
       </div>
+      {backFace}
     </Card>
   );
 }
