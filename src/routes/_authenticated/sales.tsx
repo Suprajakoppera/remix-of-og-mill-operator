@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { findPartyByName, insertOrReuseParty, resolveTruckOwner, truckOwnerUpdates } from "@/lib/party-match";
 import { useLanguage } from "@/lib/language";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -223,6 +224,7 @@ function Sales() {
 
       let customerId: string | null = null;
       let customerPartyId: string | null = null;
+      let savedCustomerParty: any = null;
       if (form.dispatch_type === "sale") {
         const trimmedCustomerName = form.customer_name.trim();
         if (!trimmedCustomerName) throw new Error("Enter customer party name");
@@ -230,29 +232,30 @@ function Sales() {
         const sanitizedCustomerPhone = sanitizePhoneInput(form.customer_phone || "", (parties ?? []).find((p: any) => p.id === form.party_id)?.phone || "");
         let customerParty = (parties ?? []).find((p: any) => p.id === form.party_id);
         if (!customerParty) {
-          customerParty = (parties ?? []).find((p: any) =>
-            p.party_category === "customer" &&
-            p.name.trim().toLowerCase() === trimmedCustomerName.toLowerCase(),
-          );
+          customerParty = findPartyByName<any>(parties ?? [], trimmedCustomerName);
         }
 
-        if (customerParty && customerParty.phone !== sanitizedCustomerPhone) {
+        if (
+          customerParty &&
+          (customerParty.phone || "") !== sanitizedCustomerPhone &&
+          (sanitizedCustomerPhone || customerParty.party_category === "customer")
+        ) {
           const { error: updatePhoneErr } = await supabaseAny.from("parties").update({ phone: sanitizedCustomerPhone || null }).eq("id", customerParty.id);
           if (updatePhoneErr) throw updatePhoneErr;
           customerParty = { ...customerParty, phone: sanitizedCustomerPhone || null };
         }
 
         if (!customerParty) {
-          const { data: newParty, error: createPartyError } = await supabaseAny.from("parties").insert({
+          const newParty = await insertOrReuseParty(supabaseAny, {
             name: trimmedCustomerName,
             party_category: "customer",
             phone: sanitizedCustomerPhone || null,
-          } as any).select("id, name, phone").single();
-          if (createPartyError || !newParty) throw createPartyError || new Error("Failed to create customer party");
+          });
           customerParty = newParty as any;
         }
 
         customerPartyId = customerParty.id;
+        savedCustomerParty = customerParty;
         const { data: existingCustomer, error: customerLookupError } = await supabaseAny
           .from("customers")
           .select("id")
@@ -277,38 +280,34 @@ function Sales() {
       const trimmedTruckOwnerName = form.truck_owner_name.trim();
       const truckOwnerPhone = sanitizePhoneInput(form.truck_owner_number || "", (parties ?? []).find((p: any) => p.id === form.truck_owner_party_id)?.phone || "");
       const normalizedTruckNumber = normalizeIdValue(form.truck_number || "");
-      let truckOwnerParty = (parties ?? []).find((p: any) => p.id === form.truck_owner_party_id);
-      if (!truckOwnerParty && normalizedTruckNumber) {
-        truckOwnerParty = (parties ?? []).find((p: any) =>
-          p.party_category === "truck_owner" &&
-          normalizeIdValue(p.truck_number || "") === normalizedTruckNumber,
-        );
+      // The customer saved just above may not be in the cached list yet.
+      const knownParties: any[] = [...(parties ?? [])];
+      if (savedCustomerParty?.id && !knownParties.some((p: any) => p.id === savedCustomerParty.id)) {
+        knownParties.push(savedCustomerParty);
       }
-      if (!truckOwnerParty && trimmedTruckOwnerName) {
-        truckOwnerParty = (parties ?? []).find((p: any) =>
-          p.party_category === "truck_owner" &&
-          p.name.trim().toLowerCase() === trimmedTruckOwnerName.toLowerCase(),
-        );
-      }
+      let truckOwnerParty: any = resolveTruckOwner<any>(knownParties, {
+        selectedId: form.truck_owner_party_id,
+        name: trimmedTruckOwnerName,
+        truckNumber: normalizedTruckNumber,
+      });
 
       if ((normalizedTruckNumber || truckOwnerPhone) && !trimmedTruckOwnerName) {
         throw new Error("Enter truck owner name when truck details are provided");
       }
 
       if (!truckOwnerParty && trimmedTruckOwnerName) {
-        const { data: newTruckOwner, error: createTruckOwnerError } = await supabaseAny.from("parties").insert({
+        truckOwnerParty = await insertOrReuseParty(supabaseAny, {
           name: trimmedTruckOwnerName,
           party_category: "truck_owner",
           phone: truckOwnerPhone || null,
           truck_number: form.truck_number || null,
-        } as any).select("id, name, phone, truck_number").single();
-        if (createTruckOwnerError || !newTruckOwner) throw createTruckOwnerError || new Error("Failed to create truck owner party");
-        truckOwnerParty = newTruckOwner as any;
+        });
       } else if (truckOwnerParty) {
-        const updatePayload: any = {};
-        if (truckOwnerParty.phone !== truckOwnerPhone) updatePayload.phone = truckOwnerPhone || null;
-        if (truckOwnerParty.truck_number !== (form.truck_number || null)) updatePayload.truck_number = form.truck_number || null;
-        if (truckOwnerParty.name !== trimmedTruckOwnerName && trimmedTruckOwnerName) updatePayload.name = trimmedTruckOwnerName;
+        const updatePayload = truckOwnerUpdates(truckOwnerParty, {
+          name: trimmedTruckOwnerName,
+          phone: truckOwnerPhone,
+          truckNumber: form.truck_number || "",
+        });
         if (Object.keys(updatePayload).length > 0) {
           const { error: updateTruckOwnerError } = await supabaseAny.from("parties").update(updatePayload).eq("id", truckOwnerParty.id);
           if (updateTruckOwnerError) throw updateTruckOwnerError;

@@ -1,4 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  findPartyByName,
+  insertOrReuseParty,
+  resolveTruckOwner,
+  truckOwnerUpdates,
+} from "@/lib/party-match";
 import { useState, useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
@@ -569,25 +575,18 @@ function Intake() {
     }
     let ownerParty = parties?.find((p: any) => p.id === entry.owner_party_id);
     if (entry.owner_type !== "government" && !ownerParty && trimmedOwnerName) {
-      ownerParty = (parties ?? []).find(
-        (p: any) => p.name.toLowerCase() === trimmedOwnerName.toLowerCase(),
-      );
+      ownerParty = findPartyByName<any>(parties ?? [], trimmedOwnerName);
     }
     let ownerPartyId = entry.owner_party_id;
     if (ownerParty && ownerParty.id) {
       ownerPartyId = ownerParty.id;
     }
     if (entry.owner_type !== "government" && !ownerParty && trimmedOwnerName) {
-      const { data: newParty, error: createPartyError } = await supabase
-        .from("parties")
-        .insert({
-          name: trimmedOwnerName,
-          party_category: "supplier",
-          phone: ownerContactNo || null,
-        })
-        .select("id, name, phone")
-        .single();
-      if (createPartyError) throw createPartyError;
+      const newParty = await insertOrReuseParty(supabase, {
+        name: trimmedOwnerName,
+        party_category: "supplier",
+        phone: ownerContactNo || null,
+      });
       ownerParty = newParty as any;
       ownerPartyId = newParty?.id;
     }
@@ -619,44 +618,32 @@ function Intake() {
       throw new Error(t("Phone number cannot exceed 10 digits"));
     }
 
-    let truckOwnerParty = (parties ?? []).find((p: any) => p.id === entry.truck_owner_party_id);
-    if (!truckOwnerParty && trimmedTruckNumber) {
-      truckOwnerParty = (parties ?? []).find(
-        (p: any) =>
-          p.party_category === "truck_owner" &&
-          (p.truck_number || "").trim().toLowerCase() === trimmedTruckNumber.toLowerCase(),
-      );
+    // The owner party saved just above may not be in the cached list yet.
+    const knownParties: any[] = [...(parties ?? [])];
+    if (ownerParty?.id && !knownParties.some((p: any) => p.id === ownerParty.id)) {
+      knownParties.push(ownerParty);
     }
-    if (!truckOwnerParty && trimmedTruckOwnerName) {
-      truckOwnerParty = (parties ?? []).find(
-        (p: any) =>
-          p.party_category === "truck_owner" &&
-          p.name.trim().toLowerCase() === trimmedTruckOwnerName.toLowerCase(),
-      );
-    }
+    let truckOwnerParty: any = resolveTruckOwner<any>(knownParties, {
+      selectedId: entry.truck_owner_party_id,
+      name: trimmedTruckOwnerName,
+      truckNumber: trimmedTruckNumber,
+    });
 
     if (!truckOwnerParty && (trimmedTruckNumber || trimmedTruckOwnerName || truckOwnerPhone)) {
       if (!trimmedTruckOwnerName)
         throw new Error(t("Truck owner name is required when truck details are provided"));
-      const { data: newTruckOwner, error: createTruckOwnerError } = await supabase
-        .from("parties")
-        .insert({
-          name: trimmedTruckOwnerName,
-          party_category: "truck_owner",
-          phone: truckOwnerPhone || null,
-          truck_number: trimmedTruckNumber || null,
-        })
-        .select("id, name, phone, truck_number")
-        .single();
-      if (createTruckOwnerError) throw createTruckOwnerError;
-      truckOwnerParty = newTruckOwner as any;
+      truckOwnerParty = await insertOrReuseParty(supabase, {
+        name: trimmedTruckOwnerName,
+        party_category: "truck_owner",
+        phone: truckOwnerPhone || null,
+        truck_number: trimmedTruckNumber || null,
+      });
     } else if (truckOwnerParty) {
-      const updatePayload: any = {};
-      if (truckOwnerParty.phone !== truckOwnerPhone) updatePayload.phone = truckOwnerPhone || null;
-      if (truckOwnerParty.truck_number !== trimmedTruckNumber)
-        updatePayload.truck_number = trimmedTruckNumber || null;
-      if (truckOwnerParty.name !== trimmedTruckOwnerName && trimmedTruckOwnerName)
-        updatePayload.name = trimmedTruckOwnerName;
+      const updatePayload = truckOwnerUpdates(truckOwnerParty, {
+        name: trimmedTruckOwnerName,
+        phone: truckOwnerPhone,
+        truckNumber: trimmedTruckNumber,
+      });
       if (Object.keys(updatePayload).length > 0) {
         const { error: updateTruckOwnerError } = await supabase
           .from("parties")
