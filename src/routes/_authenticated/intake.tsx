@@ -1442,7 +1442,7 @@ function Intake() {
                         )}
                       </div>
 
-                      <div className="grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                      <div className="grid items-end gap-2 sm:grid-cols-2">
                         <div className="relative space-y-1">
                           <Label htmlFor={`variety-${box.id}`}>{t("Variety")}</Label>
                           <Input
