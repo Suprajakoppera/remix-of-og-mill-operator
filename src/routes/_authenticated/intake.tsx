@@ -5,7 +5,7 @@ import {
   resolveTruckOwner,
   truckOwnerUpdates,
 } from "@/lib/party-match";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
 import { PageHeader } from "@/components/page-header";
@@ -44,6 +44,16 @@ import { buildPaddyEntries } from "@/lib/inventory";
 import { PercentChips, TextChips } from "@/components/percent-chips";
 import { sameBadgeText } from "@/lib/badge-presets";
 import { useBadgePresets } from "@/lib/use-badge-presets";
+import { buildTruckDirectory } from "@/lib/truck-suggestions";
+import {
+  hasIntakeDraftContent,
+  newIntakeDraftKey,
+  pickUnloadForm,
+  unloadDraftKey,
+  type UnloadDraft,
+} from "@/lib/intake-drafts";
+import { supabase as typedSupabase } from "@/integrations/supabase/client";
+import { useSession } from "@/lib/auth";
 import { canonicalVariety, distinctVarieties, suggestVarieties } from "@/lib/variety-suggestions";
 
 const intakeProcessOptions = [
@@ -90,6 +100,7 @@ function QtlTonPair({
 function Intake() {
   const { t } = useLanguage();
   const qc = useQueryClient();
+  const { user } = useSession();
   const sanitizePhoneInput = (value: string, existingValue?: string) => {
     const digits = (value ?? "").replace(/\D/g, "");
     const existingDigits = (existingValue ?? "").replace(/\D/g, "");
@@ -108,6 +119,7 @@ function Intake() {
   const COMPLETE_DRAFT_KEY = "intake-complete-draft";
   const PENDING_COMPLETE_KEY = "intake-pending-complete-draft";
   const ISSUE_BOXES_KEY = "intake-issue-boxes-draft";
+  const UNLOAD_DRAFTS_KEY = "intake-unload-drafts";
   const defaultForm = {
     intake_date: new Date().toISOString().slice(0, 10),
     truck_number: "",
@@ -283,6 +295,87 @@ function Intake() {
   useEffect(() => saveDraft(PENDING_COMPLETE_KEY, pendingComplete), [pendingComplete]);
   useEffect(() => saveDraft(ISSUE_BOXES_KEY, issueBoxes), [issueBoxes]);
 
+  // What was typed for each pending unload, so Hide / Cancel never throws it away.
+  const [unloadDrafts, setUnloadDrafts] = useState<Record<string, UnloadDraft<any>>>(() =>
+    loadDraft(UNLOAD_DRAFTS_KEY, {}),
+  );
+  useEffect(() => saveDraft(UNLOAD_DRAFTS_KEY, unloadDrafts), [unloadDrafts]);
+  const openUnloadId: string | undefined = pendingComplete?.id;
+  useEffect(() => {
+    if (!openUnloadId) return;
+    setUnloadDrafts((drafts) => {
+      const prev = drafts[openUnloadId];
+      if (prev && JSON.stringify(prev.form) === JSON.stringify(completeForm)) return drafts;
+      return { ...drafts, [openUnloadId]: { form: completeForm, at: prev ? Date.now() : 0 } };
+    });
+  }, [completeForm, openUnloadId]);
+
+  // Drafts saved with the Save Draft button live in the database, so another device can continue.
+  const { data: savedDrafts, isSuccess: savedDraftsLoaded } = useQuery({
+    queryKey: ["intake-drafts"],
+    queryFn: async () => {
+      const { data, error } = await typedSupabase
+        .from("intake_drafts")
+        .select("draft_key, data, updated_at");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const findSavedDraft = (key: string) => (savedDrafts ?? []).find((row) => row.draft_key === key);
+  const saveDraftToMill = useMutation({
+    mutationFn: async (input: { key: string; data: unknown | null; notify?: boolean }) => {
+      if (input.data === null) {
+        const { error } = await typedSupabase
+          .from("intake_drafts")
+          .delete()
+          .eq("draft_key", input.key);
+        if (error) throw error;
+        return;
+      }
+      const { error } = await typedSupabase.from("intake_drafts").upsert({
+        draft_key: input.key,
+        data: input.data as never,
+        updated_at: new Date().toISOString(),
+        updated_by: user?.id ?? null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: (_data, input) => {
+      qc.invalidateQueries({ queryKey: ["intake-drafts"] });
+      if (input.notify) toast.success(t("Draft saved"));
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const saveNewIntakeDraft = () => {
+    if (!user) return;
+    if (!hasIntakeDraftContent(issueBoxes)) {
+      toast.error(t("Nothing to save yet"));
+      return;
+    }
+    saveDraftToMill.mutate({
+      key: newIntakeDraftKey(user.id),
+      data: { boxes: issueBoxes },
+      notify: true,
+    });
+  };
+  const saveUnloadDraft = (intakeId: string) =>
+    saveDraftToMill.mutate({
+      key: unloadDraftKey(intakeId),
+      data: { form: completeForm },
+      notify: true,
+    });
+  const restoredNewDraft = useRef(false);
+  useEffect(() => {
+    if (restoredNewDraft.current || !user || !savedDraftsLoaded) return;
+    restoredNewDraft.current = true;
+    const boxes = (findSavedDraft(newIntakeDraftKey(user.id))?.data as any)?.boxes;
+    if (hasIntakeDraftContent(boxes) && !hasIntakeDraftContent(issueBoxes)) {
+      setIssueBoxes(boxes);
+      toast.info(t("Saved draft restored"));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, savedDraftsLoaded]);
+
   const { data: agencies } = useQuery({
     queryKey: ["govt-agencies"],
     queryFn: async () =>
@@ -399,24 +492,24 @@ function Intake() {
   const { data: truckOwners = [] } = useQuery({
     queryKey: ["truck-owners"],
     queryFn: async () => {
-      const res = await supabase
-        .from("parties")
-        .select("id, name, phone, truck_number")
-        .eq("party_category", "truck_owner")
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (res.error) {
-        console.error("truck owner query error:", res.error);
+      const [partyRes, intakeRes] = await Promise.all([
+        supabase
+          .from("parties")
+          .select("id, name, phone, truck_number, party_category")
+          .order("created_at", { ascending: false })
+          .limit(1000),
+        supabase
+          .from("paddy_intakes")
+          .select("truck_number, truck_owner_party_id")
+          .not("truck_number", "is", null)
+          .order("created_at", { ascending: false })
+          .limit(500),
+      ]);
+      if (partyRes.error || intakeRes.error) {
+        console.error("truck owner query error:", partyRes.error || intakeRes.error);
         return [];
       }
-      return (res.data ?? [])
-        .filter((row: any) => row.truck_number)
-        .map((row: any) => ({
-          id: row.id,
-          truck_number: row.truck_number,
-          owner_name: row.name || "",
-          owner_number: row.phone || "",
-        }));
+      return buildTruckDirectory(partyRes.data ?? [], intakeRes.data ?? []);
     },
   });
 
@@ -714,6 +807,13 @@ function Intake() {
     onSuccess: (b, entry) => {
       toast.success(t("Batch {batch_number} issued to unload", { batch_number: b.batch_number }));
       qc.invalidateQueries({ refetchType: "all" });
+      if (user && findSavedDraft(newIntakeDraftKey(user.id))) {
+        const remaining = issueBoxes.filter((box) => box.id !== entry?.id);
+        saveDraftToMill.mutate({
+          key: newIntakeDraftKey(user.id),
+          data: hasIntakeDraftContent(remaining) ? { boxes: remaining } : null,
+        });
+      }
       if (entry?.id && entry.id === (form as any).id) {
         setForm({ ...defaultForm, intake_date: new Date().toISOString().slice(0, 10) });
       } else if (entry?.id) {
@@ -947,6 +1047,13 @@ function Intake() {
       try {
         qc.invalidateQueries({ queryKey: ["bag-sizes"] });
       } catch (e) {}
+      const finishedId: string | undefined = pendingComplete?.id;
+      if (finishedId) {
+        setUnloadDrafts(({ [finishedId]: _done, ...rest }) => rest);
+        if (findSavedDraft(unloadDraftKey(finishedId))) {
+          saveDraftToMill.mutate({ key: unloadDraftKey(finishedId), data: null });
+        }
+      }
       setPendingComplete(null);
       setCompleteForm({
         bag_size: "",
@@ -1605,7 +1712,16 @@ function Intake() {
                       </div>
                     </div>
 
-                    <div className="mt-4 flex justify-end">
+                    <div className="mt-4 flex flex-wrap justify-end gap-2">
+                      <Button
+                        type="button"
+                        size="lg"
+                        variant="outline"
+                        disabled={saveDraftToMill.isPending}
+                        onClick={saveNewIntakeDraft}
+                      >
+                        {t("Save Draft")}
+                      </Button>
                       <Button
                         type="button"
                         size="lg"
@@ -1651,7 +1767,7 @@ function Intake() {
                   });
 
                   const isStoredDirect = item.paddy_batches?.storage_choice === "stored";
-                  setCompleteForm({
+                  const prefillForm = {
                     bag_size: "",
                     number_of_bags: "",
                     lot_number: item.lot_number || "",
@@ -1668,7 +1784,21 @@ function Intake() {
                     paddy_silo_id: isStoredDirect ? "" : item.paddy_silo_id || "",
                     start_location_id: selectedLocation,
                     storage_image_url: item.paddy_batches?.storage_image_url || null,
-                  });
+                  };
+                  // Bring back what was typed before Hide / Cancel, or the draft saved for this truck.
+                  const saved = findSavedDraft(unloadDraftKey(item.id));
+                  const picked = pickUnloadForm<any>(
+                    prefillForm,
+                    unloadDrafts[item.id],
+                    saved
+                      ? { form: (saved.data as any)?.form, at: Date.parse(saved.updated_at) || 0 }
+                      : null,
+                    isStarted && !isStoredDirect
+                      ? { batti_id: item.batti_id || "", paddy_silo_id: item.paddy_silo_id || "" }
+                      : undefined,
+                  );
+                  setUnloadDrafts((drafts) => ({ ...drafts, [item.id]: picked }));
+                  setCompleteForm(picked.form);
                 };
                 return (
                   <div key={item.id} className="rounded-lg border border-border p-3 mb-3">
@@ -1941,6 +2071,7 @@ function Intake() {
                                     }
                                     startUnload.mutate({
                                       intakeId: item.id,
+                                      lotNumber: completeForm.lot_number,
                                       locationId: completeForm.start_location_id,
                                       paddySiloId: !isStoredDirect
                                         ? completeForm.start_location_id
@@ -1954,6 +2085,14 @@ function Intake() {
                                   disabled={startUnload.isPending}
                                 >
                                   {startUnload.isPending ? "Starting..." : "Start Unloading"}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={saveDraftToMill.isPending}
+                                  onClick={() => saveUnloadDraft(item.id)}
+                                >
+                                  {t("Save Draft")}
                                 </Button>
                                 <Button
                                   size="sm"
@@ -2174,6 +2313,14 @@ function Intake() {
                                 disabled={completeUnload.isPending}
                               >
                                 {completeUnload.isPending ? "Saving..." : "Save Unload"}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={saveDraftToMill.isPending}
+                                onClick={() => saveUnloadDraft(item.id)}
+                              >
+                                {t("Save Draft")}
                               </Button>
                               <Button
                                 size="sm"

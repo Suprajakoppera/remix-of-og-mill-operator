@@ -2014,6 +2014,28 @@ export type Database = {
           },
         ]
       }
+      intake_drafts: {
+        Row: {
+          data: NonNullable<Json>
+          draft_key: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          data: NonNullable<Json>
+          draft_key: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          data?: NonNullable<Json>
+          draft_key?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       interest_calculations: {
         Row: {
           created_at: string
