@@ -35,6 +35,8 @@ import { isStorageLocationHolding } from "@/lib/storage-activity";
 import { GodownPhotoInput } from "@/components/godown-photo-input";
 import { StorageActivityCard } from "@/components/storage-activity-card";
 import { buildPaddyEntries } from "@/lib/inventory";
+import { PercentChips } from "@/components/percent-chips";
+import { canonicalVariety, distinctVarieties, suggestVarieties } from "@/lib/variety-suggestions";
 
 const intakeProcessOptions = [
   { value: "raw rice", label: "Raw Rice" },
@@ -439,6 +441,20 @@ function Intake() {
       return Array.from(lots).slice(0, 5);
     },
     enabled: Boolean(pendingComplete?.paddy_batches?.variety),
+  });
+
+  const [varietyFocusBoxId, setVarietyFocusBoxId] = useState<string | null>(null);
+  const { data: knownVarieties = [] } = useQuery({
+    queryKey: ["known-varieties"],
+    queryFn: async () => {
+      const res = await supabase
+        .from("paddy_batches")
+        .select("variety")
+        .not("variety", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      return distinctVarieties((res.data ?? []).map((row: any) => row.variety));
+    },
   });
 
   const normalizeIdValue = (value: string) =>
@@ -1307,6 +1323,8 @@ function Intake() {
                         <div className="space-y-1">
                           <Label>{t("Truck Owner Number")}</Label>
                           <Input
+                            type="tel"
+                            inputMode="tel"
                             value={box.truck_owner_number}
                             onChange={(e) =>
                               updateIssueBox(box.id, {
@@ -1370,6 +1388,8 @@ function Intake() {
                             <div className="space-y-1">
                               <Label>{t("Owner Contact No")}</Label>
                               <Input
+                                type="tel"
+                                inputMode="tel"
                                 value={box.owner_contact_no}
                                 onChange={(e) =>
                                   updateIssueBox(box.id, {
@@ -1422,16 +1442,56 @@ function Intake() {
                         )}
                       </div>
 
-                      <div className="grid sm:grid-cols-4 gap-2">
-                        <div className="space-y-1">
-                          <Label>{t("Variety")}</Label>
+                      <div className="grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                        <div className="relative space-y-1">
+                          <Label htmlFor={`variety-${box.id}`}>{t("Variety")}</Label>
                           <Input
+                            id={`variety-${box.id}`}
+                            autoComplete="off"
                             value={box.variety}
                             onChange={(e) => updateIssueBox(box.id, { variety: e.target.value })}
+                            onFocus={() => setVarietyFocusBoxId(box.id)}
+                            onBlur={() => {
+                              setVarietyFocusBoxId((id) => (id === box.id ? null : id));
+                              const saved = canonicalVariety(knownVarieties, box.variety);
+                              if (saved !== box.variety) updateIssueBox(box.id, { variety: saved });
+                            }}
                           />
+                          {varietyFocusBoxId === box.id &&
+                            suggestVarieties(knownVarieties, box.variety).length > 0 && (
+                              <div
+                                role="listbox"
+                                aria-label={t("Variety")}
+                                className="absolute z-20 mt-1 w-full rounded-md border border-border bg-popover p-1 shadow-lg"
+                              >
+                                {suggestVarieties(knownVarieties, box.variety).map((name) => (
+                                  <button
+                                    key={name}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={false}
+                                    className="flex min-h-10 w-full items-center rounded px-2 py-1 text-left text-sm hover:bg-muted"
+                                    onPointerDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                      updateIssueBox(box.id, { variety: name });
+                                      setVarietyFocusBoxId(null);
+                                    }}
+                                  >
+                                    {name}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                         </div>
                         <div className="space-y-1">
-                          <Label>{t("Moisture %")}</Label>
+                          <div className="flex min-h-7 items-center justify-between gap-2">
+                            <Label>{t("Moisture %")}</Label>
+                            <PercentChips
+                              options={[14, 15, 16, 17]}
+                              value={box.moisture}
+                              onPick={(v) => updateIssueBox(box.id, { moisture: v })}
+                            />
+                          </div>
                           <Input
                             type="number"
                             step="0.01"
@@ -1440,7 +1500,14 @@ function Intake() {
                           />
                         </div>
                         <div className="space-y-1">
-                          <Label>{t("Deduction %")}</Label>
+                          <div className="flex min-h-7 items-center justify-between gap-2">
+                            <Label>{t("Deduction %")}</Label>
+                            <PercentChips
+                              options={[0, 1, 2, 3]}
+                              value={box.deduction_pct}
+                              onPick={(v) => updateIssueBox(box.id, { deduction_pct: v })}
+                            />
+                          </div>
                           <Input
                             type="number"
                             step="0.01"
