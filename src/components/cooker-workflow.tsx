@@ -32,7 +32,13 @@ import { buildPaddyEntries } from "@/lib/inventory";
 import { BatchHistory } from "@/components/batch-history";
 import { toast } from "sonner";
 import { CookerAnalysisDialog } from "@/components/cooker-analysis-dialog";
-import { isStorageLocationHolding } from "@/lib/storage-activity";
+import {
+  getStatusTone,
+  isStorageLocationHolding,
+  STATUS_TONE_CLASSES,
+} from "@/lib/storage-activity";
+import { QuickFillChips } from "@/components/quick-fill-chips";
+import { matchSourceQuantity } from "@/lib/quick-fill";
 import { useLanguage } from "@/lib/language";
 import { getIntlLocale } from "@/lib/language-settings";
 
@@ -706,14 +712,13 @@ function CookerCard({
   };
 
   return (
-    <div className="relative h-[560px] w-full [perspective:1200px]">
+    <div className="relative h-[560px] max-sm:h-[600px] w-full [perspective:1200px]">
       <div
         className={`relative h-full w-full rounded-xl transition-transform duration-400 [transform-style:preserve-3d] ${flipped ? "[transform:rotateY(180deg)]" : ""}`}
       >
         <div
-          className={`absolute inset-0 overflow-hidden rounded-xl border border-border bg-white p-2 ${flipped ? "pointer-events-none z-0 opacity-0 invisible" : "pointer-events-auto z-10 opacity-100 visible"}`}
+          className={`absolute inset-0 overflow-y-auto rounded-xl p-2 ${STATUS_TONE_CLASSES[getStatusTone({ activity: cardActivity, quantity: cooker.quantity, placeType: equipment })]} ${flipped ? "pointer-events-none z-0 opacity-0 invisible" : "pointer-events-auto z-10 opacity-100 visible"}`}
           style={{ backfaceVisibility: "hidden" }}
-          onClick={() => setFlipped(true)}
         >
           <div className="flex h-full flex-col gap-2">
             <StorageActivityCard
@@ -789,7 +794,7 @@ function CookerCard({
                   type="button"
                   size="sm"
                   variant={selected ? "default" : "outline"}
-                  className="min-w-[92px]"
+                  className="min-w-[92px] thumb-bar"
                   data-no-card-flip="true"
                   aria-pressed={selected}
                   onPointerDown={(event) => {
@@ -810,7 +815,7 @@ function CookerCard({
                   <Button
                     type="button"
                     size="sm"
-                    className="bg-red-600 hover:bg-red-700"
+                    className="bg-red-600 hover:bg-red-700 thumb-bar"
                     disabled={pendingRpc !== null}
                     data-no-card-flip="true"
                     onClick={(event) => {
@@ -830,7 +835,7 @@ function CookerCard({
                     <Button
                       type="button"
                       size="sm"
-                      className="flex-1 bg-green-600 hover:bg-green-700"
+                      className="flex-1 bg-green-600 hover:bg-green-700 thumb-bar"
                       disabled={pendingRpc !== null}
                       data-no-card-flip="true"
                       onClick={(event) => {
@@ -846,7 +851,7 @@ function CookerCard({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="ml-auto"
+                className="ml-auto thumb-bar"
                 data-no-card-flip="true"
                 onClick={(event) => {
                   event.stopPropagation();
@@ -861,7 +866,6 @@ function CookerCard({
         <div
           className={`absolute inset-0 rounded-xl border border-border bg-white p-3 ${flipped ? "pointer-events-auto z-30 opacity-100 visible" : "pointer-events-none z-0 opacity-0 invisible"}`}
           style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
-          onClick={() => setFlipped(false)}
         >
           <div className="flex h-full flex-col">
             <div className="text-center text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1081,7 +1085,7 @@ function CookerCard({
               </div>
             )}
             <div className="mt-3 flex justify-center">
-              <Button
+              <Button className="thumb-bar"
                 type="button"
                 size="sm"
                 variant="outline"
@@ -1174,7 +1178,7 @@ function CookerCard({
             <Button type="button" variant="outline" onClick={() => setTargetDialogOpen(false)}>
               CANCEL
             </Button>
-            <Button
+            <Button className="thumb-bar"
               type="button"
               onClick={() => {
                 const hours = Number(targetHours);
@@ -1669,6 +1673,20 @@ export function CookerWorkflow({
   );
   const issueDestinationTotal = Number(cookerQuantity || 0);
   const selectedCooker = cookers.find((item: any) => String(item.id) === cookerId);
+  // Until the operator types a quantity, the selected machine follows the silo total.
+  const [cookerQtyTouched, setCookerQtyTouched] = useState(false);
+  const issueMatchQuantity = matchSourceQuantity({
+    sourceTotal: issueSourceTotal,
+    room:
+      selectedCooker?.capacity == null
+        ? null
+        : Number(selectedCooker.capacity || 0) - Number(selectedCooker.quantity || 0),
+  });
+  useEffect(() => {
+    if (!selectedCooker || cookerQtyTouched || issueSourceTotal <= 0) return;
+    if (Math.abs(Number(cookerQuantity || 0) - issueMatchQuantity) < 0.0001) return;
+    setCookerQuantity(String(issueMatchQuantity));
+  }, [selectedCooker, cookerQtyTouched, issueSourceTotal, issueMatchQuantity, cookerQuantity]);
   const selectedSourceSilos = useMemo(
     () =>
       sourceSiloIds
@@ -2416,7 +2434,7 @@ export function CookerWorkflow({
           {!transferred && (
             <Button
               type="button"
-              className="mt-3 w-full bg-green-600 hover:bg-green-700"
+              className="mt-3 w-full bg-green-600 hover:bg-green-700 thumb-bar"
               disabled={isCompletingUnload}
               onClick={() => {
                 setUnloadOperationId(String(entry.cooker_operation_id));
@@ -2650,6 +2668,17 @@ export function CookerWorkflow({
                               {qtl(Number(sourceSiloQuantities[siloId] || 0))}
                             </span>
                           </div>
+                          <QuickFillChips
+                            value={sourceSiloQuantities[siloId]}
+                            max={Number(silo?.quantity || 0)}
+                            fills={[{ label: "Use Full Silo", value: Number(silo?.quantity || 0) }]}
+                            onChange={(next) =>
+                              setSourceSiloQuantities((current) => ({
+                                ...current,
+                                [siloId]: next > 0 ? String(next) : "",
+                              }))
+                            }
+                          />
                           <Input
                             type="number"
                             min="0.001"
@@ -2711,6 +2740,7 @@ export function CookerWorkflow({
                               isStorageLocationHolding(cooker.activity_status, cooker.drying_status)
                             ) {
                               setCookerId(String(cooker.id));
+                              setCookerQtyTouched(false);
                               // Default to what is being sent, capped at the room left in the cooker.
                               const room = Math.max(
                                 0,
@@ -2755,12 +2785,29 @@ export function CookerWorkflow({
                           {qtl(Number(cookerQuantity || 0))}
                         </span>
                       </div>
+                      <QuickFillChips
+                        value={cookerQuantity}
+                        max={cookerAvailable == null ? null : Number(cookerAvailable)}
+                        fills={[
+                          {
+                            label: `⚡ Match Source: ${qtl(issueMatchQuantity)}`,
+                            value: issueMatchQuantity,
+                          },
+                        ]}
+                        onChange={(next) => {
+                          setCookerQtyTouched(true);
+                          setCookerQuantity(next > 0 ? String(next) : "");
+                        }}
+                      />
                       <Input
                         type="number"
                         min="0.001"
                         step="0.001"
                         value={cookerQuantity}
-                        onChange={(event) => setCookerQuantity(event.target.value)}
+                        onChange={(event) => {
+                          setCookerQtyTouched(true);
+                          setCookerQuantity(event.target.value);
+                        }}
                         placeholder="Quantity"
                       />
                     </>
@@ -2801,7 +2848,7 @@ export function CookerWorkflow({
                 )}
               </div>
               <div className="md:col-span-2 mt-4 flex justify-end">
-                <Button
+                <Button className="thumb-bar max-sm:w-full"
                   disabled={
                     isIssuing ||
                     !issueHasMatch ||
@@ -2974,7 +3021,7 @@ export function CookerWorkflow({
                           </div>
                           <Button
                             type="button"
-                            className="mt-3 w-full bg-green-600 hover:bg-green-700"
+                            className="mt-3 w-full bg-green-600 hover:bg-green-700 thumb-bar"
                             disabled={isCompletingIssue}
                             onClick={() => void completeCleanCookerTransfer(entry.id)}
                           >
@@ -3315,7 +3362,7 @@ export function CookerWorkflow({
                                 !operation.transfer_completed_at && (
                                   <Button
                                     type="button"
-                                    className="mt-3 w-full bg-green-600 hover:bg-green-700"
+                                    className="mt-3 w-full bg-green-600 hover:bg-green-700 thumb-bar"
                                     disabled={isCompletingIssue}
                                     onClick={() => void completeIssue(String(operation.id))}
                                   >
@@ -3740,6 +3787,12 @@ export function CookerWorkflow({
                                   Available {qtl(unloadSourceTotal)}
                                 </span>
                               </div>
+                              <QuickFillChips
+                                value={unloadQuantity}
+                                max={unloadSourceTotal}
+                                fills={[{ label: w("Use Full Cooker"), value: unloadSourceTotal }]}
+                                onChange={(next) => setUnloadQuantity(next > 0 ? String(next) : "")}
+                              />
                               <Input
                                 type="number"
                                 min="0.001"
@@ -4105,6 +4158,41 @@ export function CookerWorkflow({
                                   <div className="text-sm text-muted-foreground">
                                     Allocated: {qtl(allocation.quantity)}
                                   </div>
+                                  {(() => {
+                                    const room =
+                                      destination?.capacity == null
+                                        ? null
+                                        : Math.max(
+                                            0,
+                                            Number(destination.capacity) -
+                                              Number(destination.quantity || 0),
+                                          );
+                                    const match = matchSourceQuantity({
+                                      sourceTotal: unloadSourceTotal,
+                                      otherDestinationsTotal: allocations.reduce(
+                                        (sum, item, itemIndex) =>
+                                          itemIndex === index ? sum : sum + Number(item.quantity || 0),
+                                        0,
+                                      ),
+                                      room,
+                                    });
+                                    return (
+                                      <QuickFillChips
+                                        value={allocation.quantity}
+                                        max={room}
+                                        fills={[{ label: `⚡ Match Source: ${qtl(match)}`, value: match }]}
+                                        onChange={(next) =>
+                                          setAllocations((current) =>
+                                            current.map((item, itemIndex) =>
+                                              itemIndex === index
+                                                ? { ...item, quantity: String(next) }
+                                                : item,
+                                            ),
+                                          )
+                                        }
+                                      />
+                                    );
+                                  })()}
                                   <Input
                                     type="number"
                                     min="0"
@@ -4182,7 +4270,7 @@ export function CookerWorkflow({
                         )}
                         <div className="flex gap-2">
                           {unloadOperation && unloadOperation.status !== "unloading" && (
-                            <Button
+                            <Button className="thumb-bar max-sm:w-full"
                               disabled={isStartingUnload || !unloadHasMatch}
                               onClick={() => {
                                 if (!unloadMetadataMatches && !unloadMetadataConfirmed) {
@@ -4284,7 +4372,7 @@ export function CookerWorkflow({
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={() => void issue()}>Confirm Issue</Button>
+            <Button className="thumb-bar" onClick={() => void issue()}>Confirm Issue</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

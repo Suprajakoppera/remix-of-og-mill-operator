@@ -30,7 +30,13 @@ import { DryAnalysisDialog } from "@/components/dry-analysis-dialog";
 import { UnloadSiloAnalysisDialog } from "@/components/unload-silo-analysis-dialog";
 import { CookerWorkflow } from "@/components/cooker-workflow";
 import { IssueToDryerPanel } from "@/components/issue-to-dryer-panel";
-import { getDryerActivityDisplayStatus } from "@/lib/storage-activity";
+import {
+  getDryerActivityDisplayStatus,
+  getStatusTone,
+  STATUS_TONE_CLASSES,
+} from "@/lib/storage-activity";
+import { QuickFillChips } from "@/components/quick-fill-chips";
+import { matchSourceQuantity } from "@/lib/quick-fill";
 import { PLANT_SECTIONS, parsePlantTab, plantSectionOf, type PlantTab } from "@/lib/plant-tabs";
 
 export const Route = createFileRoute("/_authenticated/plant")({
@@ -1458,14 +1464,13 @@ function PlantPage() {
     });
 
     return (
-      <div className="relative h-[430px] w-full [perspective:1200px]">
+      <div className="relative h-[430px] max-sm:h-[470px] w-full [perspective:1200px]">
         <div
           className={`relative h-full w-full rounded-xl transition-transform duration-400 [transform-style:preserve-3d] ${flipped ? "[transform:rotateY(180deg)]" : ""}`}
         >
           <div
-            className={`absolute inset-0 overflow-hidden rounded-xl border border-border bg-white p-2 ${flipped ? "pointer-events-none z-0 opacity-0 invisible" : "pointer-events-auto z-10 opacity-100 visible"}`}
+            className={`absolute inset-0 overflow-y-auto rounded-xl p-2 ${STATUS_TONE_CLASSES[getStatusTone({ activity: derivedActivityStatus.status, quantity: dryer.quantity, placeType: "dryer" })]} ${flipped ? "pointer-events-none z-0 opacity-0 invisible" : "pointer-events-auto z-10 opacity-100 visible"}`}
             style={{ backfaceVisibility: "hidden" }}
-            onClick={(event) => handleCardSurfaceClick(event, true)}
           >
             <div className="flex h-full flex-col gap-2">
               <SiloCard
@@ -1606,7 +1611,7 @@ function PlantPage() {
                       return next;
                     });
                   }}
-                  className={isSelected ? "bg-blue-50 border-blue-200" : ""}
+                  className={`thumb-bar ${isSelected ? "bg-blue-50 border-blue-200" : ""}`}
                 >
                   {isSelected ? "✓ SELECTED" : "SELECT"}
                 </Button>
@@ -1614,7 +1619,7 @@ function PlantPage() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="ml-auto"
+                  className="ml-auto thumb-bar"
                   data-no-card-flip="true"
                   onClick={(event) => {
                     event.preventDefault();
@@ -1630,7 +1635,6 @@ function PlantPage() {
           <div
             className={`absolute inset-0 overflow-y-auto rounded-xl border border-border bg-white p-3 ${flipped ? "pointer-events-auto z-30 opacity-100 visible" : "pointer-events-none z-0 opacity-0 invisible"}`}
             style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
-            onClick={(event) => handleCardSurfaceClick(event, false)}
           >
             <div className="flex h-full flex-col">
               {driedBatchInfo ? (
@@ -1875,7 +1879,7 @@ function PlantPage() {
               </div>
 
               <div className="mt-3 flex justify-center">
-                <Button type="button" size="sm" variant="outline" onClick={() => setFlipped(false)}>
+                <Button className="thumb-bar" type="button" size="sm" variant="outline" onClick={() => setFlipped(false)}>
                   {t("BACK TO DRYER")}</Button>
               </div>
             </div>
@@ -2057,14 +2061,13 @@ function PlantPage() {
     });
 
     return (
-      <div className="relative h-[430px] w-full [perspective:1200px]">
+      <div className="relative h-[430px] max-sm:h-[470px] w-full [perspective:1200px]">
         <div
           className={`relative h-full w-full rounded-xl transition-transform duration-400 [transform-style:preserve-3d] ${flipped ? "[transform:rotateY(180deg)]" : ""}`}
         >
           <div
-            className={`absolute inset-0 overflow-y-auto rounded-xl border border-border bg-white p-2 ${flipped ? "pointer-events-none z-0 opacity-0 invisible" : "pointer-events-auto z-10 opacity-100 visible"}`}
+            className={`absolute inset-0 overflow-y-auto rounded-xl p-2 ${STATUS_TONE_CLASSES[getStatusTone({ activity: derivedActivityStatus.status, quantity: dryer.quantity, placeType: "dryer" })]} ${flipped ? "pointer-events-none z-0 opacity-0 invisible" : "pointer-events-auto z-10 opacity-100 visible"}`}
             style={{ backfaceVisibility: "hidden" }}
-            onClick={(event) => handleCardSurfaceClick(event, true)}
           >
             <div className="flex h-full flex-col gap-2">
               <SiloCard
@@ -2126,7 +2129,7 @@ function PlantPage() {
                 <Button
                   type="button"
                   size="sm"
-                  className={isRunning ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"}
+                  className={`thumb-bar ${isRunning ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"}`}
                   variant={isRunning ? "destructive" : "default"}
                   data-no-card-flip="true"
                   onClick={async (event) => {
@@ -2169,7 +2172,7 @@ function PlantPage() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="ml-auto"
+                  className="ml-auto thumb-bar"
                   data-no-card-flip="true"
                   onClick={(event) => {
                     event.preventDefault();
@@ -2185,7 +2188,6 @@ function PlantPage() {
           <div
             className={`absolute inset-0 overflow-y-auto rounded-xl border border-border bg-white p-3 ${flipped ? "pointer-events-auto z-30 opacity-100 visible" : "pointer-events-none z-0 opacity-0 invisible"}`}
             style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
-            onClick={(event) => handleCardSurfaceClick(event, false)}
           >
             <div className="flex h-full flex-col">
               {driedBatchInfo ? (
@@ -2430,7 +2432,7 @@ function PlantPage() {
               </div>
 
               <div className="mt-3 flex justify-center">
-                <Button type="button" size="sm" variant="outline" onClick={() => setFlipped(false)}>
+                <Button className="thumb-bar" type="button" size="sm" variant="outline" onClick={() => setFlipped(false)}>
                   {t("BACK TO DRYER")}</Button>
               </div>
             </div>
@@ -4060,7 +4062,7 @@ function PlantPage() {
                       {cancelUnloadBatch.isPending ? t("Cancelling…") : t("Cancel")}
                     </Button>
                     <Button
-                      className="h-10 flex-1 bg-green-600 hover:bg-green-700"
+                      className="h-10 flex-1 bg-green-600 hover:bg-green-700 thumb-bar"
                       disabled={completeUnloadBatch.isPending || cancelUnloadBatch.isPending}
                       onClick={() => completeUnloadBatch.mutate({ activeUnloadBatchId: activeBatch.id })}
                     >
@@ -4749,7 +4751,7 @@ function PlantPage() {
                                   });
                                 }}
                                 disabled={!qtyMatches || completeDryingBatch.isPending}
-                                className="flex-1 h-10 bg-green-600 hover:bg-green-700"
+                                className="flex-1 h-10 bg-green-600 hover:bg-green-700 thumb-bar"
                               >
                                 {completeDryingBatch.isPending ? "Completing…" : "TRANSFER COMPLETE"}
                               </Button>
@@ -5236,6 +5238,14 @@ function PlantPage() {
                               <span>{index + 1}. {dryer.name}</span>
                               <span className="text-muted-foreground">{t("Available")}{' '}{ton(Number(dryer.quantity || 0))}</span>
                             </div>
+                            <QuickFillChips
+                              value={unloadDryerQuantities[dryerId] ?? Number(dryer.quantity || 0)}
+                              max={Number(dryer.quantity || 0)}
+                              fills={[{ label: t("Use Full Dryer"), value: Number(dryer.quantity || 0) }]}
+                              onChange={(next) =>
+                                setUnloadDryerQuantities((prev) => ({ ...prev, [dryerId]: String(next) }))
+                              }
+                            />
                             <Input
                               type="number"
                               step="0.001"
@@ -5600,7 +5610,37 @@ function PlantPage() {
                                 {/* Regular destinations */}
                                 {selectedTargets.map((dest: any) => (
                                   <div key={`${batchId}-${dest.id}`} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_140px] sm:items-center">
-                                    <div className="text-sm text-muted-foreground">{dest.name}</div>
+                                    <div className="space-y-2">
+                                      <div className="text-sm text-muted-foreground">{dest.name}</div>
+                                      {(() => {
+                                        const room = dest.capacity == null ? null : Math.max(0, Number(dest.capacity) - Number(dest.quantity || 0));
+                                        const match = matchSourceQuantity({
+                                          sourceTotal: Math.min(currentBatchQty, Number(unloadDryerQuantities[String(batch.dryerId)] ?? currentBatchQty)),
+                                          otherDestinationsTotal:
+                                            selectedTargets.reduce((sum: number, other: any) => String(other.id) === String(dest.id) ? sum : sum + Number(targetQuantities[String(other.id)] || 0), 0) +
+                                            (unloadGodownDestinations[batchId] || []).reduce((sum: number, lot: any) => sum + Number(lot.qty || 0), 0),
+                                          room,
+                                        });
+                                        return (
+                                          <QuickFillChips
+                                            value={targetQuantities[String(dest.id)]}
+                                            max={room}
+                                            fills={[{ label: `⚡ ${t("Match Source")}: ${qtl(match)}`, value: match }]}
+                                            onChange={(next) => {
+                                              setUnloadTargetQuantities((s) => ({
+                                                ...s,
+                                                [batchId]: { ...(s[batchId] || {}), [String(dest.id)]: String(next) },
+                                              }));
+                                              setUnloadErrors((s) => {
+                                                const cleared = { ...s };
+                                                delete cleared[batchId];
+                                                return cleared;
+                                              });
+                                            }}
+                                          />
+                                        );
+                                      })()}
+                                    </div>
                                     <Input
                                       type="number"
                                       step="0.001"
@@ -5708,7 +5748,7 @@ function PlantPage() {
 
                   {unloadHasMatch && unloadSourceTotal > 0 && (
                     <Button
-                      className="w-full h-12 text-base font-semibold"
+                      className="w-full h-12 text-base font-semibold thumb-bar max-sm:w-full"
                       onClick={() => {
                         // START UNLOAD: Persist active batch to database
                         const batchesToStart: any[] = [];

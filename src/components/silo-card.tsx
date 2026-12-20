@@ -5,7 +5,12 @@ import { Button } from "@/components/ui/button";
 import { SiloDisplayGraphic } from "@/components/silo-display-graphic";
 import { sentenceCaseProcess, ton } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
-import { getPendingActivityQuantity, isStorageLocationHolding } from "@/lib/storage-activity";
+import {
+  getPendingActivityQuantity,
+  getStatusTone,
+  isStorageLocationHolding,
+  STATUS_TONE_CLASSES,
+} from "@/lib/storage-activity";
 import type { StorageRecentActivity } from "@/lib/storage-recent-activity";
 import { useLanguage } from "@/lib/language";
 import { getIntlLocale } from "@/lib/language-settings";
@@ -426,6 +431,10 @@ export function SiloCard({
   }
 
   const showSelectionBadge = isSelected && selectionOrder != null;
+  const toneClass =
+    STATUS_TONE_CLASSES[
+      getStatusTone({ activity, dryingStatus: drying_status, quantity, placeType: siloGraphicType })
+    ];
 
   if (flipped) {
     return (
@@ -442,7 +451,7 @@ export function SiloCard({
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-[10px]"
+            className="thumb-bar h-7 px-2 text-[10px]"
             onClick={() => setFlipped(false)}
           >
             {t("BACK")}
@@ -492,7 +501,7 @@ export function SiloCard({
       <Card
         className={`relative p-3 transition hover:shadow-lg cursor-pointer ${
           !canSelect ? "opacity-70" : ""
-        } ${isSelected ? "border border-primary bg-primary/10" : "border border-border bg-white"}`}
+        } ${isSelected ? "border-2 border-primary bg-primary/10" : toneClass}`}
         onClick={canSelect ? onClick : undefined}
         aria-disabled={!canSelect}
       >
@@ -569,7 +578,7 @@ export function SiloCard({
           type="button"
           size="sm"
           variant="outline"
-          className="mt-2 w-full h-7 text-[10px]"
+          className="thumb-bar mt-2 w-full h-7 text-[10px]"
           onClick={(event) => {
             event.stopPropagation();
             setFlipped(true);
@@ -585,7 +594,7 @@ export function SiloCard({
     <Card
       className={`relative p-0.5 transition hover:shadow-lg cursor-pointer ${
         !canSelect ? "opacity-70" : ""
-      } ${isSelected ? "border border-primary bg-primary/10" : "border border-border bg-white"}`}
+      } ${isSelected ? "border-2 border-primary bg-primary/10" : toneClass}`}
       onClick={canSelect ? onClick : undefined}
       aria-disabled={!canSelect}
     >
@@ -673,7 +682,7 @@ export function SiloCard({
             type="button"
             size="sm"
             variant="outline"
-            className="mt-2 w-full h-7 text-[10px]"
+            className="thumb-bar mt-2 w-full h-7 text-[10px]"
             onClick={(event) => {
               event.stopPropagation();
               setFlipped(true);

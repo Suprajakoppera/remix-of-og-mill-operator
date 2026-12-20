@@ -199,3 +199,12 @@
   transition: border-color .15s ease;
   &:hover { border-color: color-mix(in oklab, var(--color-accent) 35%, var(--color-border)); }
 }
+
+/* Primary actions on the mill floor: a thumb-sized bar on phones, unchanged on larger screens. */
+@utility thumb-bar {
+  @media (max-width: 639px) {
+    min-height: 3rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+}

@@ -82,3 +82,34 @@ export function getTrueAvailableCapacity(row?: StorageActivityRow | null): numbe
   const pendingQty = getPendingActivityQuantity(row);
   return Math.max(0, capacity - actualQty - pendingQty);
 }
+
+export type StatusTone = "ready" | "running" | "transferring" | "idle";
+
+const MACHINE_TYPES = ["dryer", "cooker", "boiler"];
+
+/**
+ * The colour a card wears so its state reads at a glance:
+ * running (drying / cooking / boiling), transferring (loading / unloading),
+ * ready (a machine that is not busy, or a store holding stock), idle (an empty store).
+ */
+export function getStatusTone(input: {
+  activity?: string | null;
+  dryingStatus?: string | null;
+  quantity: number | string | null | undefined;
+  placeType?: string | null;
+}): StatusTone {
+  const phase = String(input.activity || input.dryingStatus || "")
+    .trim()
+    .toLowerCase();
+  if (["drying", "cooking", "boiling", "steaming", "running"].includes(phase)) return "running";
+  if (phase === "loading" || phase === "unloading") return "transferring";
+  if (MACHINE_TYPES.includes(String(input.placeType ?? "").toLowerCase())) return "ready";
+  return toStorageNumber(input.quantity) > 0 ? "ready" : "idle";
+}
+
+export const STATUS_TONE_CLASSES: Record<StatusTone, string> = {
+  ready: "border-2 border-emerald-400 bg-emerald-50",
+  running: "border-2 border-amber-400 bg-amber-50",
+  transferring: "border-2 border-blue-400 bg-blue-50",
+  idle: "border-2 border-slate-300 bg-slate-50",
+};

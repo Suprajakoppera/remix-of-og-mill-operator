@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { StorageActivityCard } from "@/components/storage-activity-card";
 import { isStorageLocationHolding } from "@/lib/storage-activity";
+import { QuickFillChips } from "@/components/quick-fill-chips";
+import { matchSourceQuantity } from "@/lib/quick-fill";
 import { buildPaddyEntries } from "@/lib/inventory";
 import { BatchHistory } from "@/components/batch-history";
 import { qtl, sentenceCaseProcess, ton } from "@/lib/format";
@@ -123,6 +125,8 @@ export function IssueToDryerPanel() {
     readIssueDryerSessionValue("issue-dryer-selected-dryers", []),
   );
   const [activeTab, setActiveTab] = useState("select-dryer");
+  // Until the operator types a dryer quantity, a single selected dryer follows the silo total.
+  const [dryerQtyTouched, setDryerQtyTouched] = useState(false);
   const [analysisBatch, setAnalysisBatch] = useState<any>(null);
   const [analysis, setAnalysis] = useState({
     stage: "before",
@@ -439,6 +443,28 @@ export function IssueToDryerPanel() {
         item.id === id ? { ...item, quantity: Math.max(0, Number(value) || 0) } : item,
       ),
     );
+
+  const dryerRoom = (id: string) => {
+    const dryer: any = dryers.find((item: any) => String(item.id) === id);
+    return dryer?.capacity == null
+      ? null
+      : Math.max(0, Number(dryer.capacity || 0) - Number(dryer.quantity || 0));
+  };
+  const matchForDryer = (id: string) =>
+    matchSourceQuantity({
+      sourceTotal,
+      otherDestinationsTotal: selectedDryers
+        .filter((item) => item.id !== id)
+        .reduce((sum, item) => sum + item.quantity, 0),
+      room: dryerRoom(id),
+    });
+  const onlyDryer = selectedDryers.length === 1 ? selectedDryers[0] : null;
+  const onlyDryerMatch = onlyDryer ? matchForDryer(onlyDryer.id) : 0;
+  useEffect(() => {
+    if (!onlyDryer || dryerQtyTouched || sourceTotal <= 0) return;
+    if (Math.abs(onlyDryer.quantity - onlyDryerMatch) < 0.0001) return;
+    setSelectedDryers([{ ...onlyDryer, quantity: onlyDryerMatch }]);
+  }, [onlyDryer, onlyDryerMatch, dryerQtyTouched, sourceTotal]);
 
   const issue = useMutation({
     mutationFn: async () => {
@@ -774,7 +800,7 @@ export function IssueToDryerPanel() {
           </div>
           {!transferred && (
             <Button
-              className="h-10 w-full bg-green-600 hover:bg-green-700"
+              className="h-10 w-full bg-green-600 hover:bg-green-700 thumb-bar"
               disabled={complete.isPending}
               onClick={() => complete.mutate(batch)}
             >
@@ -873,6 +899,12 @@ export function IssueToDryerPanel() {
               {selectedSilos.length > 0 ? selectedSilos.map((item) => (
                 <div key={`selected-silo-${item.id}`} className="space-y-2 rounded-xl border border-border bg-white p-3">
                   <div className="flex items-center justify-between text-sm font-medium"><span>{item.order}. {item.name}</span><span className="text-muted-foreground">{ton(item.quantity)}</span></div>
+                  <QuickFillChips
+                    value={item.quantity}
+                    max={Number((silos.find((silo: any) => String(silo.id) === item.id) as any)?.quantity || 0)}
+                    fills={[{ label: t("Use Full Silo"), value: Number((silos.find((silo: any) => String(silo.id) === item.id) as any)?.quantity || 0) }]}
+                    onChange={(next) => updateQuantity(selectedSilos, setSelectedSilos, item.id, String(next))}
+                  />
                   <Input type="number" min="0.001" step="0.001" value={item.quantity || ""} onChange={(event) => updateQuantity(selectedSilos, setSelectedSilos, item.id, event.target.value)} />
                 </div>
               )) : <div className="text-sm text-muted-foreground">{t("Select a paddy silo to enter its quantity.")}</div>}
@@ -922,15 +954,16 @@ export function IssueToDryerPanel() {
                         dryer.activity_status,
                         dryer.drying_status,
                       )}
-                      onClick={() =>
+                      onClick={() => {
+                        setDryerQtyTouched(false);
                         toggle(selectedDryers, setSelectedDryers, {
                           ...dryer,
                           defaultQuantity: Math.max(
                             0,
                             Number(dryer.capacity || 0) - Number(dryer.quantity || 0),
                           ),
-                        })
-                      }
+                        });
+                      }}
                       inventory={inventory}
                       processes={processes}
                       varieties={varieties}
@@ -946,7 +979,16 @@ export function IssueToDryerPanel() {
               {selectedDryers.length > 0 ? selectedDryers.map((item) => (
                 <div key={`selected-dryer-${item.id}`} className="space-y-2 rounded-xl border border-border bg-white p-3">
                   <div className="flex items-center justify-between text-sm font-medium"><span>{item.order}. {item.name}</span><span className="text-muted-foreground">{ton(item.quantity)}</span></div>
-                  <Input type="number" min="0.001" step="0.001" value={item.quantity || ""} onChange={(event) => updateQuantity(selectedDryers, setSelectedDryers, item.id, event.target.value)} />
+                  <QuickFillChips
+                    value={item.quantity}
+                    max={dryerRoom(item.id)}
+                    fills={[{ label: `⚡ ${t("Match Source")}: ${ton(matchForDryer(item.id))}`, value: matchForDryer(item.id) }]}
+                    onChange={(next) => {
+                      setDryerQtyTouched(true);
+                      updateQuantity(selectedDryers, setSelectedDryers, item.id, String(next));
+                    }}
+                  />
+                  <Input type="number" min="0.001" step="0.001" value={item.quantity || ""} onChange={(event) => { setDryerQtyTouched(true); updateQuantity(selectedDryers, setSelectedDryers, item.id, event.target.value); }} />
                 </div>
               )) : <div className="text-sm text-muted-foreground">{t("Select a dryer to enter its quantity.")}</div>}
             </div>
@@ -963,7 +1005,7 @@ export function IssueToDryerPanel() {
             </div>
           </div>
           <Button
-            className="mt-4 w-full"
+            className="mt-4 w-full thumb-bar"
             disabled={!quantitiesMatch || issue.isPending || !eventsLoaded || !issuedBatchesLoaded}
             onClick={() => issue.mutate()}
           >
