@@ -41,7 +41,13 @@ import { isStorageLocationHolding } from "@/lib/storage-activity";
 import { GodownPhotoInput } from "@/components/godown-photo-input";
 import { StorageActivityCard } from "@/components/storage-activity-card";
 import { buildPaddyEntries } from "@/lib/inventory";
-import { PercentChips, TextChips } from "@/components/percent-chips";
+import { LabelChips, PercentChips, TextChips } from "@/components/percent-chips";
+import {
+  filterLotSuggestions,
+  lotSuggestionLabel,
+  lotSuggestions,
+  type LotRow,
+} from "@/lib/lot-suggestions";
 import { sameBadgeText } from "@/lib/badge-presets";
 import { useBadgePresets } from "@/lib/use-badge-presets";
 import { buildTruckDirectory } from "@/lib/truck-suggestions";
@@ -534,37 +540,71 @@ function Intake() {
     },
   });
 
-  const { data: suggestedLotNumbers = [] } = useQuery({
-    queryKey: ["suggested-lots", pendingComplete?.paddy_batches?.variety],
-    queryFn: async () => {
-      const variety = (pendingComplete?.paddy_batches?.variety || "").trim();
-      if (!variety) return [];
+  const { data: lotRows = [] } = useQuery({
+    queryKey: ["suggested-lots", pendingComplete?.id],
+    queryFn: async (): Promise<LotRow[]> => {
       const res = await supabase
-        .from("paddy_batches")
-        .select("paddy_intakes(lot_number)")
-        .eq("variety", variety)
+        .from("paddy_intakes")
+        .select(
+          "id, lot_number, paddy_silo_id, batti_id, unload_completed_at, paddy_batches!inner(variety, location, remaining_qtl)",
+        )
+        .not("lot_number", "is", null)
         .order("created_at", { ascending: false })
-        .limit(20);
+        .order("id", { ascending: false })
+        .limit(1000);
       if (res.error) {
         console.error("lot suggestion query error:", res.error);
         return [];
       }
-      const lots = new Set<string>();
-      (res.data ?? []).forEach((batch: any) => {
-        const intakes = Array.isArray(batch.paddy_intakes)
-          ? batch.paddy_intakes
-          : batch.paddy_intakes
-            ? [batch.paddy_intakes]
-            : [];
-        intakes.forEach((intake: any) => {
-          const lot = (intake?.lot_number || "").trim();
-          if (lot) lots.add(lot);
-        });
+      return (res.data ?? []).map((r: any) => {
+        const batch = Array.isArray(r.paddy_batches) ? r.paddy_batches[0] : r.paddy_batches;
+        return {
+          intakeId: r.id,
+          lotNumber: r.lot_number,
+          variety: batch?.variety,
+          location: batch?.location,
+          paddySiloId: r.paddy_silo_id,
+          battiId: r.batti_id,
+          remainingQtl: batch?.remaining_qtl,
+          unloadCompleted: Boolean(r.unload_completed_at),
+        };
       });
-      return Array.from(lots).slice(0, 5);
     },
     enabled: Boolean(pendingComplete?.paddy_batches?.variety),
   });
+  const lotChoices = filterLotSuggestions(
+    lotSuggestions(lotRows, pendingComplete?.paddy_batches?.variety, {
+      excludeIntakeId: pendingComplete?.id,
+    }),
+    completeForm.lot_number || "",
+  );
+  /** Lot chips beside the Lot Number label; `pickGodown` also selects the lot's godown. */
+  const renderLotChips = (pickGodown: boolean) => (
+    <LabelChips
+      options={lotChoices.map((item) => ({
+        label: lotSuggestionLabel(item),
+        value: `${item.lot}|${item.location}`,
+        active:
+          (completeForm.lot_number || "").trim().toLowerCase() === item.lot.toLowerCase(),
+      }))}
+      onPick={(value) => {
+        const item = lotChoices.find((c) => `${c.lot}|${c.location}` === value);
+        if (!item) return;
+        const godown = pickGodown
+          ? (storagePlaces ?? []).find(
+              (g: any) =>
+                ["godown", "godown_silos"].includes(g.type) &&
+                (g.name === item.location || g.id === item.paddySiloId),
+            )
+          : null;
+        setCompleteForm({
+          ...completeForm,
+          lot_number: item.lot,
+          ...(godown ? { start_location_id: godown.id, paddy_silo_id: godown.id } : {}),
+        });
+      }}
+    />
+  );
 
   const [varietyFocusBoxId, setVarietyFocusBoxId] = useState<string | null>(null);
   const { data: knownVarieties = [] } = useQuery({
@@ -1880,7 +1920,10 @@ function Intake() {
                             {isStoredDirect ? (
                               <div className="grid sm:grid-cols-2 gap-3">
                                 <div className="space-y-2">
-                                  <Label>{t("Lot Number")}</Label>
+                                  <div className="flex min-h-7 items-center justify-between gap-2">
+<Label className="shrink-0 whitespace-nowrap">{t("Lot Number")}</Label>
+{renderLotChips(true)}
+</div>
                                   <Input
                                     value={completeForm.lot_number}
                                     onChange={(e) =>
@@ -2108,7 +2151,10 @@ function Intake() {
                           <>
                             <div className="grid sm:grid-cols-2 gap-3">
                               <div className="space-y-2">
-                                <Label>{t("Lot Number")}</Label>
+                                <div className="flex min-h-7 items-center justify-between gap-2">
+<Label className="shrink-0 whitespace-nowrap">{t("Lot Number")}</Label>
+{renderLotChips(false)}
+</div>
                                 <Input
                                   value={completeForm.lot_number}
                                   onChange={(e) =>

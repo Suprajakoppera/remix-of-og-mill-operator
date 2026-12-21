@@ -67,3 +67,14 @@ export function TextChips({
     />
   );
 }
+
+/** One-tap shortcuts whose label differs from the value they fill in. */
+export function LabelChips({
+  options,
+  onPick,
+}: {
+  options: Array<{ label: string; value: string; active: boolean }>;
+  onPick: (value: string) => void;
+}) {
+  return <ChipRow chips={options} onPick={onPick} />;
+}
