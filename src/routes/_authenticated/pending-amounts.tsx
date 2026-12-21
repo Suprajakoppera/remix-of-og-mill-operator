@@ -117,7 +117,8 @@ function BatchAmountRow({ batch }: { batch: any }) {
     || existingPay
   );
   const intake = batch.paddy_intakes?.[0] ?? {};
-  const defaultRate = existing?.purchase_rate != null ? String(existing.purchase_rate) : (intake.purchase_rate_qtl != null ? String(intake.purchase_rate_qtl) : "");
+  // The purchase record keeps the rate per ton; this box is per quintal.
+  const defaultRate = +existing?.purchase_rate > 0 ? String(+existing.purchase_rate / 10) : (intake.purchase_rate_qtl != null ? String(intake.purchase_rate_qtl) : "");
   const [rate, setRate] = useState(defaultRate);
   const [amount, setAmount] = useState(existing?.total_amount ? String(existing.total_amount) : "");
   const [paymentMode, setPaymentMode] = useState<"cash"|"bank"|"upi"|"cheque"|"credit">(existing?.payment_mode || "credit");

@@ -13,7 +13,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { pendingUnloadPrefill } from "@/lib/intake-deduction";
+import { parseRate, pendingUnloadPrefill, unloadAmount } from "@/lib/intake-deduction";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -36,7 +36,7 @@ import {
 import { toast } from "sonner";
 import { useLanguage } from "@/lib/language";
 import { getIntlLocale } from "@/lib/language-settings";
-import { qtl, ton, fmtDate, fmtDateTime } from "@/lib/format";
+import { qtl, ton, fmtDate, fmtDateTime, fmtAmount } from "@/lib/format";
 import { isStorageLocationHolding } from "@/lib/storage-activity";
 import { GodownPhotoInput } from "@/components/godown-photo-input";
 import { StorageActivityCard } from "@/components/storage-activity-card";
@@ -266,6 +266,7 @@ function Intake() {
     paddy_silo_id: "",
     start_location_id: "",
     storage_image_url: null as string | null,
+    purchase_rate_qtl: "",
   };
   const [completeForm, setCompleteForm] = useState(() =>
     loadDraft(COMPLETE_DRAFT_KEY, completeDefaultForm),
@@ -526,7 +527,7 @@ function Intake() {
       const res = await supabase
         .from("paddy_intakes")
         .select(
-          "id, intake_date, truck_number, gross_weight_qtl, moisture_pct, remarks, lot_number, batch_id, batti_id, paddy_silo_id, unload_started_at, unload_completed_at, paddy_batches(batch_number, owner_name, owner_type, variety, process, storage_choice, status, govt_agency_id, location, deduction_pct, paddy_issued_for_production(process))",
+          "id, intake_date, truck_number, gross_weight_qtl, moisture_pct, remarks, lot_number, purchase_rate_qtl, batch_id, batti_id, paddy_silo_id, unload_started_at, unload_completed_at, paddy_batches(batch_number, owner_name, owner_type, variety, process, storage_choice, status, govt_agency_id, location, deduction_pct, paddy_issued_for_production(process))",
         )
         .gt("gross_weight_qtl", 0)
         .is("unload_completed_at", null)
@@ -878,6 +879,12 @@ function Intake() {
         p_storage_place_ids: Array.from(new Set(selectedLocationIds)),
       });
       if (availability.error) throw availability.error;
+      // The rate is optional; a blank box leaves it for Pending Amounts.
+      const rateUpdate = await supabase
+        .from("paddy_intakes")
+        .update({ purchase_rate_qtl: parseRate(completeForm.purchase_rate_qtl) })
+        .eq("id", pendingComplete.id);
+      if (rateUpdate.error) throw rateUpdate.error;
       const { data: completionResult, error: completionError } = await supabase.rpc(
         "complete_paddy_intake",
         {
@@ -1108,6 +1115,7 @@ function Intake() {
         paddy_silo_id: "",
         start_location_id: "",
         storage_image_url: null,
+        purchase_rate_qtl: "",
       });
     },
     onError: (e: any) => toast.error(e.message),
@@ -1824,6 +1832,9 @@ function Intake() {
                     paddy_silo_id: isStoredDirect ? "" : item.paddy_silo_id || "",
                     start_location_id: selectedLocation,
                     storage_image_url: item.paddy_batches?.storage_image_url || null,
+                    // Rate typed in New Paddy Intake; may be blank.
+                    purchase_rate_qtl:
+                      item.purchase_rate_qtl != null ? String(item.purchase_rate_qtl) : "",
                   };
                   // Bring back what was typed before Hide / Cancel, or the draft saved for this truck.
                   const saved = findSavedDraft(unloadDraftKey(item.id));
@@ -2329,6 +2340,40 @@ function Intake() {
                                 })}{" "}
                                 {t("qtl")}</div>
                               <QtlTonPair value={pendingPayableQtl} label={t("Equivalent ton")} />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3 mt-3">
+                              <div className="space-y-2">
+                                <Label>{t("Rate / qtl")}</Label>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  aria-label={t("Rate / qtl")}
+                                  value={completeForm.purchase_rate_qtl ?? ""}
+                                  onChange={(e) =>
+                                    setCompleteForm({
+                                      ...completeForm,
+                                      purchase_rate_qtl: e.target.value,
+                                    })
+                                  }
+                                />
+                              </div>
+                              <div className="space-y-2">
+                                <Label>{t("Amount (₹)")}</Label>
+                                <div
+                                  data-testid="unload-amount"
+                                  className="h-10 rounded-md border bg-muted px-3 flex items-center font-mono tabular-nums"
+                                >
+                                  {(() => {
+                                    const amount = unloadAmount(
+                                      pendingPayableQtl,
+                                      completeForm.purchase_rate_qtl,
+                                    );
+                                    return amount == null ? "—" : `₹${fmtAmount(amount, 2)}`;
+                                  })()}
+                                </div>
+                              </div>
                             </div>
 
                             <div className="space-y-1 mt-3">

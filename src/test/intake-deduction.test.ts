@@ -20,3 +20,16 @@ describe("pending unload deduction prefill", () => {
     expect(result.deductionPct).toBe(0.5);
   });
 });
+
+import { parseRate, unloadAmount } from "@/lib/intake-deduction";
+
+describe("unload amount", () => {
+  it("is the payable quantity times the rate per quintal", () => {
+    expect(unloadAmount(2500, "2200")).toBe(5500000);
+  });
+  it("stays blank while no rate is entered", () => {
+    expect(unloadAmount(2500, "")).toBeNull();
+    expect(parseRate("")).toBeNull();
+    expect(parseRate("0")).toBeNull();
+  });
+});

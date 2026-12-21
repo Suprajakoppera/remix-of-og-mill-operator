@@ -35,3 +35,7 @@ Tab bars scroll sideways on a phone and cards keep their size on VIEW BATCH (che
 Badges for Moisture %, Deduction %, Bag Size and the +quantity steps are edited in the Settings tab (up to 4 each, or none). Settings can be given to any user.
 
 - [ ] Telugu wording for the Settings screen and the new badge labels.
+
+## Rate and amount on Pending Unloads
+
+Pending Unloads has an optional Rate / qtl box (carried from New Paddy Intake) with the amount beside it; the saved rate fills Pending Amounts.

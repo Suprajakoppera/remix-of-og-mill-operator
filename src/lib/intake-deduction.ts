@@ -24,3 +24,20 @@ export function pendingUnloadPrefill(input: {
     deductionPct: netQtl > 0 ? Math.round((deductionQtl / netQtl) * 10000) / 100 : 0,
   };
 }
+
+/** The optional rate box: blank, zero or junk means no rate yet. */
+export function parseRate(value: string | number | null | undefined): number | null {
+  if (value == null || String(value).trim() === "") return null;
+  const rate = Number(value);
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+/** Amount to pay = payable quantity (qtl) × rate per qtl; null while the rate is blank. */
+export function unloadAmount(
+  payableQtl: number | null | undefined,
+  ratePerQtl: string | number | null | undefined,
+): number | null {
+  const rate = parseRate(ratePerQtl);
+  if (rate == null) return null;
+  return Math.round(Math.max(0, Number(payableQtl ?? 0)) * rate * 100) / 100;
+}
